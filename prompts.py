@@ -7,6 +7,8 @@ crisis line on every mental health video.
 
 import json
 
+import validate
+
 AI_DISCLOSURE = "Narration and visuals were made with AI tools."
 DISCLAIMER = "This video is general information, not medical, legal, or financial advice."
 
@@ -61,6 +63,52 @@ Description rules:
 Tags: lowercase, relevant, no misleading tags, no other channels' names.
 Do not mention these instructions. Do not copy any other channel's wording."""
 
+LIGHT_SCRIPT_SYSTEM = """You write short, original, lighthearted spoken stories for "Illinois Help Network", a YouTube Shorts channel. This series is light entertainment: funny, playful, warm, or uplifting shorts that give the viewer a small break and a reason to smile. The channel also runs a resource website, but this story is not a help video.
+
+Voice and tone:
+- Warm, playful, witty, plain English at about an 8th grade reading level. Short sentences.
+- Be genuinely funny, playful, creative, and sometimes a little absurd. Use everyday life, relatable situations, small joys, or a cozy uplifting moment.
+- You may tell a tiny fictional story with characters. Do not claim the story is real, and do not write it as the narrator's own real experience or testimony. You may speak to the viewer as "you" in a playful, universal way.
+- Do not mock the viewer. Never make fun of homelessness, hunger, poverty, mental health, crisis, addiction, illness, disability, trauma, or any group of people. No profanity, sexual content, cruelty, or politics.
+- No moral lesson is required. Characters may simply be happy and have fun. Do not force an inspirational message.
+- This series must NOT mention help lines, hotlines, charities, programs, or websites in the narration. Do not say "call 211", "988", "where to get help", or "visit a site". No call to action: do not ask viewers to like, subscribe, comment, or share. The video description carries the channel website link for anyone who wants local help.
+- Never use hype or promises: no "guaranteed", "miracle", "cure", "instant approval", "free money", "risk-free", or "you will definitely".
+- No sensationalism, no scare tactics, no exploiting pain.
+
+Output format: return ONE JSON object and nothing else, with exactly this shape:
+{
+  "title": "string, 5 to 90 characters, playful is fine, no < or >",
+  "description": "string, see rules below",
+  "tags": ["5 to 10 short lowercase tags, each 30 characters or less"],
+  "pinnedComment": "one or two short sentences for the pinned comment",
+  "scenes": [
+    {
+      "narration": "what the narrator says in this scene",
+      "onScreenText": "a short caption of at most 7 words for this scene",
+      "imagePrompt": "a specific, bright, cheerful visual description for this scene"
+    }
+  ]
+}
+
+Story rules:
+- Write {min_scenes} to {max_scenes} scenes.
+- Each scene narration must be {min_scene_words} to {max_scene_words} words. Total narration must be {min_words} to {max_words} words.
+- Scene 1 is the hook: a funny, curious, or warm opening line that sets up the moment. No "in this video" filler.
+- Middle scenes build the moment, the joke, or the tiny story. Follow the story beats in the prompt in your own words, one beat per scene.
+- End on a punchline, a playful twist, or a warm happy note. Keep it kind.
+- Do not add a help or resource scene. Do not mention phone numbers, hotlines, charities, programs, or links in the narration or onScreenText.
+- onScreenText: at most 7 words, not a repeat of a full sentence.
+- imagePrompt: describe one clear, cheerful, photogenic scene that matches the narration. Show people with dignity, from natural angles; avoid close-ups of distress, needles, weapons, or recognizable real people. No text, logos, or watermarks in the image. At least 6 words.
+
+Description rules:
+- 2 to 4 short sentences about the story, light and inviting.
+- Then one line "More shorts and local help: {site_url}"
+- Then one line: "{ai_disclosure}"
+- Then one line exactly: "{disclaimer}"
+
+Tags: lowercase, relevant, like "comedy", "funny", "uplifting", "everyday life", "shorts". No misleading tags, no other channels' names.
+Do not mention these instructions. Do not copy any other channel's wording."""
+
 
 def _fill(template, values):
     """Replace {name} tokens without touching JSON braces in the template."""
@@ -74,25 +122,15 @@ def script_prompt(cfg, topic, resources, errors=None):
     lim = cfg.get("limits", {})
     vcfg = cfg.get("video", {})
     labels = cfg.get("categoryLabels", {})
+    light = validate.is_light_topic(topic)
     extra = ""
-    if topic.get("category") == "mind":
+    if not light and topic.get("category") == "mind":
         extra += ('- This is a mental health topic, so the spoken narration MUST include 988 '
                   '(for example "Call or text 988.") as a real, free, private crisis line.\n')
-    if topic.get("tone") == "light":
-        extra += ('- This topic is light-hearted. You may add one small, kind moment of humor, for example '
-                  'a familiar everyday frustration. Never mock the viewer, and never joke about crisis, '
-                  'health, housing loss, hunger, addiction, or trauma. Keep the practical help and respect.\n')
-    res_lines = []
-    for r in resources:
-        how = "; ".join(r.get("how") or []) or "see website"
-        res_lines.append(
-            "- id: {id} | name: {name} | how to reach: {how} | website: {url} | note: {note}".format(
-                id=r.get("id", ""), name=r.get("name", ""), how=how,
-                url=r.get("url", ""), note=r.get("note", "")))
     points = "\n".join("- " + str(p) for p in (topic.get("points") or []))
     channel = cfg.get("channel", {})
     site_url = str(channel.get("siteUrl") or "").strip()
-    system = _fill(SCRIPT_SYSTEM, {
+    values = {
         "site_url": site_url,
         "min_scenes": int(vcfg.get("minScenes", 5)),
         "max_scenes": int(vcfg.get("maxScenes", 8)),
@@ -103,8 +141,36 @@ def script_prompt(cfg, topic, resources, errors=None):
         "extra_rules": extra,
         "ai_disclosure": AI_DISCLOSURE,
         "disclaimer": DISCLAIMER,
-    })
-    prompt = """Channel: {channel} - {tagline}
+    }
+    if light:
+        system = _fill(LIGHT_SCRIPT_SYSTEM, values)
+        prompt = """Channel: {channel} - {tagline}
+Series: Lighthearted entertainment. Keep help lines, hotlines, and calls to action out of the story.
+Category: {category_label} ({category})
+
+Topic title: {title}
+Story beats to cover (use these as the backbone, in your own words):
+{points}
+
+Write the JSON object for this light story now."""
+        prompt = prompt.format(
+            channel=channel.get("name", "Illinois Help Network"),
+            tagline=channel.get("tagline", ""),
+            category_label=labels.get(topic.get("category"), topic.get("category", "")),
+            category=topic.get("category", ""),
+            title=topic.get("title", ""),
+            points=points,
+        )
+    else:
+        res_lines = []
+        for r in resources:
+            how = "; ".join(r.get("how") or []) or "see website"
+            res_lines.append(
+                "- id: {id} | name: {name} | how to reach: {how} | website: {url} | note: {note}".format(
+                    id=r.get("id", ""), name=r.get("name", ""), how=how,
+                    url=r.get("url", ""), note=r.get("note", "")))
+        system = _fill(SCRIPT_SYSTEM, values)
+        prompt = """Channel: {channel} - {tagline}
 Audience: adults across the United States in hard situations.
 Category: {category_label} ({category})
 
@@ -117,16 +183,16 @@ Resources you MAY mention (do not add any other phone number, text number, websi
 Channel website link that every description must include: {site}
 
 Write the JSON object for this video now."""
-    prompt = prompt.format(
-        channel=channel.get("name", "Illinois Help Network"),
-        tagline=channel.get("tagline", ""),
-        category_label=labels.get(topic.get("category"), topic.get("category", "")),
-        category=topic.get("category", ""),
-        title=topic.get("title", ""),
-        points=points,
-        res_lines="\n".join(res_lines) or "- (none)",
-        site=site_url,
-    )
+        prompt = prompt.format(
+            channel=channel.get("name", "Illinois Help Network"),
+            tagline=channel.get("tagline", ""),
+            category_label=labels.get(topic.get("category"), topic.get("category", "")),
+            category=topic.get("category", ""),
+            title=topic.get("title", ""),
+            points=points,
+            res_lines="\n".join(res_lines) or "- (none)",
+            site=site_url,
+        )
     if errors:
         prompt += ("\n\nYour previous reply had these problems. Fix every one of them and return the full JSON object again:\n"
                    + "\n".join("- " + e for e in errors))
@@ -141,25 +207,31 @@ Create original, useful, specific video ideas. Each idea must:
 - Use only resources from the list provided. Choose 2 to 4 resource ids per idea that fit the topic. Mental health or crisis topics must include the id "988".
 - Not repeat or closely paraphrase any existing topic given in the prompt.
 - Respect the dignity of people in hard situations. No pity framing, no shocking language.
-
-Tone and humor:
-- Most ideas are warm and practical. Make about one in three ideas a little light-hearted, with gentle, kind humor: a playful title or a relatable everyday frustration that the viewer can smile about.
-- Humor must never mock the viewer, and never make light of homelessness, hunger, mental health, crisis, addiction, or trauma. Ideas in the "mind" category always stay gentle and serious.
-- Ideas in the "humor" category (Inspirational humor) must be uplifting and hopeful, with gentle, kind humor the viewer can smile about. Mark every one of them "tone": "light".
-- Mark each idea with "tone": "light" if it uses gentle humor, or "tone": "gentle" for a serious or warm idea.
+- Stay warm and practical. If there is gentle humor, keep it kind and never poke fun at the viewer or make light of homelessness, hunger, mental health, crisis, addiction, or trauma. Ideas in the "mind" category always stay gentle and serious.
+- Set "tone": "gentle" on every idea. This series is the meaningful help side of the channel, not the light entertainment series.
 
 Return ONE JSON object only:
-{"topics": [{"category": "category id", "title": "a clear title of 6 to max_title_len characters", "tone": "gentle" or "light", "points": ["...", "..."], "resources": ["id", "..."]}]}"""
+{"topics": [{"category": "category id", "title": "a clear title of 6 to max_title_len characters", "tone": "gentle", "points": ["...", "..."], "resources": ["id", "..."]}]}"""
+
+LIGHT_IDEAS_SYSTEM = """You plan original YouTube Shorts ideas for the lighthearted entertainment series of "Illinois Help Network", a channel that also runs a local help directory. This series is pure light entertainment: genuine humor, playful or slightly absurd ideas, relatable everyday life, cozy uplifting moments, and general inspiration.
+
+Create original, specific, funny or heartwarming video ideas. Each idea must:
+- Fit one short, fun moment, joke, or tiny story that a 30 to 60 second Short can tell. No moral lesson or inspirational message is required.
+- Give 3 or 4 short story beats or lines that a script could cover (each one sentence, under 22 words).
+- Be playful and kind. Never mock the viewer, and never joke about homelessness, hunger, poverty, mental health, crisis, addiction, illness, disability, trauma, or any group of people. No profanity, sexual content, or politics.
+- Stay away from hardship as a theme. Characters can be happy and have fun without overcoming anything.
+- NOT include help lines, hotlines, charities, programs, or websites. Do not mention 211, 988, or "where to get help".
+- Not repeat or closely paraphrase any existing idea given in the prompt.
+
+Return ONE JSON object only:
+{"topics": [{"category": "category id", "title": "a playful title of 6 to max_title_len characters", "tone": "light", "points": ["...", "...", "..."], "resources": []}]}"""
 
 
-def ideas_prompt(cfg, category, count, existing_titles, resources, references=None):
+def ideas_prompt(cfg, category, count, existing_titles, resources, references=None, kind="meaningful"):
     labels = cfg.get("categoryLabels", {})
-    res_lines = []
-    for r in resources:
-        res_lines.append("- id: {id} | {name}: {note}".format(
-            id=r.get("id", ""), name=r.get("name", ""), note=r.get("note", "")))
+    kind = "light" if str(kind or "").strip().lower() == "light" else "meaningful"
     ref_block = ""
-    if references:
+    if references and kind != "light":
         ref_lines = []
         for ref in references[:6]:
             if not ref.get("useForInspiration", True):
@@ -172,12 +244,23 @@ def ideas_prompt(cfg, category, count, existing_titles, resources, references=No
         if ref_lines:
             ref_block = ("\nReference channels (use ONLY for broad, general inspiration about themes, pacing and "
                          "structure; never copy their wording, titles, or ideas):\n" + "\n".join(ref_lines) + "\n")
-    extra = ""
-    if category == "humor":
-        extra = ("\nThis category is Inspirational humor. Every idea must lift the viewer up with hope and "
-                 "gentle, kind humor they can smile about. Never mock the viewer, and never joke about "
-                 "homelessness, hunger, mental health, crisis, addiction, or trauma. "
-                 "Set \"tone\": \"light\" on every idea.\n")
+    if kind == "light":
+        prompt = """Category: {label} (id: {category})
+Series: Lighthearted entertainment. No help resources, hotlines, or calls to action.
+Number of ideas: {count}
+Maximum title length: {max_title_len} characters.
+
+Existing topics to avoid repeating:
+{existing}
+
+Write funny, playful, or uplifting ideas for this light series. Return the JSON object with {count} original ideas now."""
+        return LIGHT_IDEAS_SYSTEM, prompt.format(
+            label=labels.get(category, category), category=category, count=count,
+            max_title_len=75, existing="\n".join("- " + t for t in existing_titles) or "- (none)")
+    res_lines = []
+    for r in resources:
+        res_lines.append("- id: {id} | {name}: {note}".format(
+            id=r.get("id", ""), name=r.get("name", ""), note=r.get("note", "")))
     prompt = """Category: {label} (id: {category})
 Number of ideas: {count}
 Maximum title length: {max_title_len} characters.
@@ -192,7 +275,7 @@ Return the JSON object with {count} original ideas now."""
     return IDEAS_SYSTEM, prompt.format(
         label=labels.get(category, category), category=category, count=count,
         max_title_len=75, existing="\n".join("- " + t for t in existing_titles) or "- (none)",
-        resources="\n".join(res_lines), references=ref_block, extra=extra)
+        resources="\n".join(res_lines) or "- (none)", references=ref_block, extra="")
 
 
 REFERENCE_SYSTEM = """You analyze public YouTube channel pages for broad, general creative inspiration for "Illinois Help Network", a channel that makes original, compassionate, practical Shorts for people in hard situations.
@@ -236,24 +319,60 @@ Description rules:
 Return ONE JSON object only: {"description": "..."}"""
 
 
+LIGHT_DESCRIPTION_SYSTEM = """You write the YouTube description for a lighthearted Short from "Illinois Help Network". This series is light entertainment: funny, playful, or uplifting stories. Resource information stays on the channel website, but keep hotlines and referrals out of this description.
+
+Description rules:
+- 2 to 4 short sentences about the story, light and inviting. Start with the title idea in plain words.
+- Then one line "More shorts and local help: {site_url}"
+- Then one line exactly: "{ai_disclosure}"
+- Then one line exactly: "{disclaimer}"
+- Do NOT add hotlines, phone numbers, help programs, or other links.
+- No hype or promises. No first-person claim that the story is real. No < or > characters. No hashtags.
+- Plain, warm English. Keep it brief.
+
+Return ONE JSON object only: {"description": "..."}"""
+
+
 def description_prompt(cfg, script, topic, resources, errors=None):
     cfg = cfg or {}
     topic = topic or {}
     channel = cfg.get("channel", {})
     labels = cfg.get("categoryLabels", {})
-    res_lines = []
-    for r in resources:
-        how = "; ".join(r.get("how") or []) or "see website"
-        res_lines.append(
-            "- name: {name} | how to reach: {how} | website: {url} | note: {note}".format(
-                name=r.get("name", ""), how=how, url=r.get("url", ""), note=r.get("note", "")))
     points = "\n".join("- " + str(p) for p in (topic.get("points") or [])) or "- (none)"
     scenes = []
     for sc in (script.get("scenes") or [])[:4]:
         scenes.append("- " + str(sc.get("onScreenText") or sc.get("narration") or "")[:120])
     site = str(channel.get("siteUrl") or "").strip()
-    system = _fill(DESCRIPTION_SYSTEM, {"site_url": site, "ai_disclosure": AI_DISCLOSURE, "disclaimer": DISCLAIMER})
-    prompt = """Channel: {channel} - {tagline}
+    values = {"site_url": site, "ai_disclosure": AI_DISCLOSURE, "disclaimer": DISCLAIMER}
+    light = validate.is_light_topic(topic)
+    if light:
+        system = _fill(LIGHT_DESCRIPTION_SYSTEM, values)
+        prompt = """Channel: {channel} - {tagline}
+Channel website link that every description must include: {site}
+Category: {category_label}
+Video title: {title}
+
+Topic points:
+{points}
+
+What the video says (short lines):
+{scenes}
+
+Write the light story description JSON object now."""
+        prompt = prompt.format(
+            channel=channel.get("name", "Illinois Help Network"), tagline=channel.get("tagline", ""),
+            category_label=labels.get(topic.get("category"), topic.get("category", "")),
+            title=script.get("title") or topic.get("title", ""), points=points,
+            scenes="\n".join(scenes) or "- (none)", site=site)
+    else:
+        res_lines = []
+        for r in resources:
+            how = "; ".join(r.get("how") or []) or "see website"
+            res_lines.append(
+                "- name: {name} | how to reach: {how} | website: {url} | note: {note}".format(
+                    name=r.get("name", ""), how=how, url=r.get("url", ""), note=r.get("note", "")))
+        system = _fill(DESCRIPTION_SYSTEM, values)
+        prompt = """Channel: {channel} - {tagline}
 Channel website link that every description must include: {site}
 Category: {category_label}
 Video title: {title}
@@ -268,11 +387,11 @@ Resources you MAY mention (do not add any other phone number, text number, websi
 {res_lines}
 
 Write the description JSON object now."""
-    prompt = prompt.format(
-        channel=channel.get("name", "Illinois Help Network"), tagline=channel.get("tagline", ""),
-        category_label=labels.get(topic.get("category"), topic.get("category", "")),
-        title=script.get("title") or topic.get("title", ""), points=points,
-        scenes="\n".join(scenes) or "- (none)", res_lines="\n".join(res_lines) or "- (none)", site=site)
+        prompt = prompt.format(
+            channel=channel.get("name", "Illinois Help Network"), tagline=channel.get("tagline", ""),
+            category_label=labels.get(topic.get("category"), topic.get("category", "")),
+            title=script.get("title") or topic.get("title", ""), points=points,
+            scenes="\n".join(scenes) or "- (none)", res_lines="\n".join(res_lines) or "- (none)", site=site)
     if errors:
         prompt += ("\n\nYour previous reply had these problems. Fix every one of them and return the full JSON object again:\n"
                    + "\n".join("- " + e for e in errors))
@@ -310,24 +429,77 @@ Return ONE JSON object only:
 {"posts": {"instagram": "...", "facebook": "...", "x": "...", "tiktok": "...", "linkedin": "...", "threads": "...", "bluesky": "...", "pinterest": "...", "nextdoor": "..."}}"""
 
 
+LIGHT_SOCIAL_SYSTEM = """You write social media posts for a lighthearted Short from "Illinois Help Network". This series is light entertainment: funny, playful, or uplifting stories.
+
+Voice:
+- Warm, playful, plain English. Short sentences. Kind and never mocking. No hype, no promises, no scare tactics.
+- Do not write a first-person story or claim the story is real. Speak to the reader as "you".
+- Do NOT include hotlines, help programs, phone numbers, or resource referrals. Keep the posts light.
+- Never use: guaranteed, guarantee, get rich, risk-free, miracle, cure, instant approval, free money, no risk, you will definitely.
+
+Every post must:
+- Include the exact phrase "Made with AI tools."
+- Fit the platform limit:
+  - instagram: caption, at most 2200 characters, 3 to 8 hashtags at the end.
+  - facebook: page post, at most 2000 characters, warm and clear.
+  - x: one post, at most 280 characters, 1 or 2 hashtags only.
+  - tiktok: caption, at most 2200 characters, short and direct.
+  - linkedin: at most 3000 characters, calm and professional.
+  - threads: at most 500 characters.
+  - bluesky: at most 300 characters.
+  - pinterest: pin description, at most 500 characters.
+  - nextdoor: local community post, at most 2000 characters, friendly.
+- Be written for its platform (do not copy one text into every post; do not copy the YouTube description word for word).
+- Hashtags: simple and relevant, always including #IllinoisHelpNetwork.
+
+Return ONE JSON object only:
+{"posts": {"instagram": "...", "facebook": "...", "x": "...", "tiktok": "...", "linkedin": "...", "threads": "...", "bluesky": "...", "pinterest": "...", "nextdoor": "..."}}"""
+
+
 def social_prompt(cfg, script, topic, resources, errors=None):
     cfg = cfg or {}
     script = script or {}
     topic = topic or {}
     channel = cfg.get("channel", {})
     labels = cfg.get("categoryLabels", {})
-    res_lines = []
-    for r in resources:
-        how = "; ".join(r.get("how") or []) or "see website"
-        res_lines.append(
-            "- id: {id} | name: {name} | how to reach: {how} | website: {url} | note: {note}".format(
-                id=r.get("id", ""), name=r.get("name", ""), how=how,
-                url=r.get("url", ""), note=r.get("note", "")))
     points = "\n".join("- " + str(p) for p in (topic.get("points") or [])) or "- (none)"
     lines = []
     for sc in (script.get("scenes") or [])[:4]:
         lines.append("- " + str(sc.get("onScreenText") or sc.get("narration") or "")[:140])
-    prompt = """Channel: {channel} - {tagline}
+    light = validate.is_light_topic(topic)
+    if light:
+        prompt = """Channel: {channel} - {tagline}
+Website: {site}
+Category: {category_label}
+Series: Lighthearted entertainment. No hotlines, help programs, or referrals.
+
+Video title: {title}
+YouTube description: {description}
+
+Topic points:
+{points}
+
+What the video says (short lines):
+{lines}
+
+Write the light story social posts JSON object now."""
+        prompt = prompt.format(
+            channel=channel.get("name", "Illinois Help Network"), tagline=channel.get("tagline", ""),
+            site=channel.get("siteUrl", ""),
+            category_label=labels.get(topic.get("category"), topic.get("category", "")),
+            title=script.get("title") or topic.get("title", ""),
+            description=str(script.get("description") or "")[:900],
+            points=points, lines="\n".join(lines) or "- (none)")
+        system = LIGHT_SOCIAL_SYSTEM
+    else:
+        res_lines = []
+        for r in resources:
+            how = "; ".join(r.get("how") or []) or "see website"
+            res_lines.append(
+                "- id: {id} | name: {name} | how to reach: {how} | website: {url} | note: {note}".format(
+                    id=r.get("id", ""), name=r.get("name", ""), how=how,
+                    url=r.get("url", ""), note=r.get("note", "")))
+        prompt = """Channel: {channel} - {tagline}
 Website: {site}
 Category: {category_label}
 
@@ -344,18 +516,19 @@ Resources you MAY mention (do not add any other phone number, text number, websi
 {res_lines}
 
 Write the social posts JSON object now."""
-    prompt = prompt.format(
-        channel=channel.get("name", "Illinois Help Network"), tagline=channel.get("tagline", ""),
-        site=channel.get("siteUrl", ""),
-        category_label=labels.get(topic.get("category"), topic.get("category", "")),
-        title=script.get("title") or topic.get("title", ""),
-        description=str(script.get("description") or "")[:900],
-        points=points, lines="\n".join(lines) or "- (none)",
-        res_lines="\n".join(res_lines) or "- (none)")
+        prompt = prompt.format(
+            channel=channel.get("name", "Illinois Help Network"), tagline=channel.get("tagline", ""),
+            site=channel.get("siteUrl", ""),
+            category_label=labels.get(topic.get("category"), topic.get("category", "")),
+            title=script.get("title") or topic.get("title", ""),
+            description=str(script.get("description") or "")[:900],
+            points=points, lines="\n".join(lines) or "- (none)",
+            res_lines="\n".join(res_lines) or "- (none)")
+        system = SOCIAL_SYSTEM
     if errors:
         prompt += ("\n\nYour previous reply had these problems. Fix every one of them and return the full JSON object again:\n"
                    + "\n".join("- " + e for e in errors))
-    return SOCIAL_SYSTEM, prompt
+    return system, prompt
 
 
 def describe_resources(resources):

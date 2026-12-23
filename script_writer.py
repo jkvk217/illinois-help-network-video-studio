@@ -61,12 +61,20 @@ CATEGORY_SCENES = {
         "a small group of volunteers smiling together outside a community center",
     ],
     "humor": [
-        "a sunny kitchen table with a short grocery list and a mug of coffee",
-        "a person smiling while taping a wobbly chair leg in a bright room",
-        "a bus stop on a cheerful morning street with warm sunlight",
-        "a tidy stack of clean plates on a kitchen counter, soft daylight",
+        "a bright kitchen with a whistling pasta pot and a lid bouncing on top",
+        "a scruffy dog sitting proudly beside a laundry basket in a sunny room",
+        "a person laughing at a squeaky shoe in a cheerful hallway",
+        "a grocery cart leaning toward the cookie aisle in a bright store",
+        "a sunlit windowsill with a leafy houseplant and a chipped coffee mug",
         "two neighbors laughing together on a front porch in the afternoon",
-        "a person walking down a sunny sidewalk with a relaxed, hopeful smile",
+    ],
+    "uplift": [
+        "a sunny front porch with a pitcher of lemonade and two smiling kids",
+        "a cozy blanket fort in a living room lit by a warm lamp",
+        "a person eating a ripe peach on a bench at golden hour",
+        "a happy dog greeting people at a neighborhood bus stop",
+        "a big chair by a library window in a patch of afternoon sun",
+        "a small garden of green sprouts in a mug on a sunny windowsill",
     ],
 }
 
@@ -78,6 +86,18 @@ EXTRA_LINES = [
 CLOSERS = [
     "Take one small step today. That is enough to start. If today feels heavy, reach out to someone you trust.",
     "One small step today is enough. You are not alone in this, and help is closer than it feels.",
+]
+# Lighthearted stories: no help scene, no hotline, no forced lesson.
+LIGHT_SHORT_FILL = "It is a small moment worth a smile."
+LIGHT_EXTRA_LINES = [
+    "Nothing needs fixing here. It is just a small moment to enjoy.",
+    "Take a breath and picture it. A little laugh can make the afternoon lighter.",
+    "No big message, no homework. Just a brief pause for something cheerful.",
+]
+LIGHT_CLOSERS = [
+    "No big lesson today. Just a small moment worth a smile. Come back for another one.",
+    "That is all for now. Keep an eye out for the small, silly joys around you.",
+    "Sometimes the best part of the day is a tiny, happy surprise. See you next time.",
 ]
 
 
@@ -138,7 +158,8 @@ def template_script(cfg, topic, resources):
     min_scene_words = int(lim.get("minSceneWords", 8))
     max_scene_words = int(lim.get("maxSceneWords", 36))
     label = (cfg.get("categoryLabels") or {}).get(topic.get("category"), topic.get("category", "help"))
-    cat = topic.get("category") if topic.get("category") in CATEGORY_SCENES else "community"
+    light = validate.is_light_topic(topic)
+    cat = topic.get("category") if topic.get("category") in CATEGORY_SCENES else ("uplift" if light else "community")
     visuals = CATEGORY_SCENES[cat]
     title = str(topic.get("title", "")).strip()
     points = [str(p).strip() for p in (topic.get("points") or []) if str(p).strip()][:5]
@@ -152,50 +173,74 @@ def template_script(cfg, topic, resources):
             "imagePrompt": image_prompt,
         })
 
-    # 1. Hook
-    hook = "%s This short video gives you a few clear steps you can use today." % _sentence(title)
-    hook = _trim_words(hook, max_scene_words)
-    if len(hook.split()) < min_scene_words:
-        hook += " Take it one step at a time."
-    add(hook, _short(title, 7), "%s, %s" % (visuals[0], style))
+    if light:
+        # 1. Light hook
+        hook = "%s Here is a tiny story for your break." % _sentence(title)
+        hook = _trim_words(hook, max_scene_words)
+        if len(hook.split()) < min_scene_words:
+            hook += " " + LIGHT_SHORT_FILL
+        add(hook, _short(title, 7), "%s, %s" % (visuals[0], style))
 
-    # 2. One scene per point
-    for i, point in enumerate(points):
-        narration = _sentence(point)
-        if len(_words(narration)) < min_scene_words:
-            narration += " Take it one step at a time."
-        narration = _trim_words(narration, max_scene_words)
-        add(narration, _short(point, 7), "%s, %s" % (visuals[(i + 1) % len(visuals)], style))
+        # 2. One light beat per point
+        for i, point in enumerate(points):
+            narration = _sentence(point)
+            if len(_words(narration)) < min_scene_words:
+                narration += " " + LIGHT_SHORT_FILL
+            narration = _trim_words(narration, max_scene_words)
+            add(narration, _short(point, 7), "%s, %s" % (visuals[(i + 1) % len(visuals)], style))
 
-    # 3. Where to get help
-    help_lines = _resource_lines(resources)
-    help_narration = " ".join(help_lines + [SUPPORT_LINE]).strip()
-    help_narration = _trim_words(help_narration, max_scene_words)
-    if len(help_lines) == 0:
-        help_narration = "You do not have to face this alone. Ask a trusted person for help today."
-    add(help_narration, "Where to get help", "%s, %s" % (visuals[-2], style))
+        # 3. Playful close. No help scene, hotline, or forced lesson.
+        close_narration = _sentence(LIGHT_CLOSERS[sum(ord(c) for c in title) % len(LIGHT_CLOSERS)])
+        add(close_narration, "Just for fun", "%s, %s" % (visuals[-1], style))
+        fillers = LIGHT_EXTRA_LINES
+        filler_tag = "A small happy moment"
+    else:
+        # 1. Hook
+        hook = "%s This short video gives you a few clear steps you can use today." % _sentence(title)
+        hook = _trim_words(hook, max_scene_words)
+        if len(hook.split()) < min_scene_words:
+            hook += " Take it one step at a time."
+        add(hook, _short(title, 7), "%s, %s" % (visuals[0], style))
 
-    # 4. Close
-    close_narration = _sentence(CLOSERS[sum(ord(c) for c in title) % len(CLOSERS)])
-    if topic.get("category") == "mind":
-        spoken_so_far = " ".join(s["narration"] for s in scenes) + " " + close_narration
-        if "988" not in spoken_so_far:
-            close_narration += " Call or text 988."
-    add(close_narration, "One step is enough", "%s, %s" % (visuals[-1], style))
+        # 2. One scene per point
+        for i, point in enumerate(points):
+            narration = _sentence(point)
+            if len(_words(narration)) < min_scene_words:
+                narration += " Take it one step at a time."
+            narration = _trim_words(narration, max_scene_words)
+            add(narration, _short(point, 7), "%s, %s" % (visuals[(i + 1) % len(visuals)], style))
+
+        # 3. Where to get help
+        help_lines = _resource_lines(resources)
+        help_narration = " ".join(help_lines + [SUPPORT_LINE]).strip()
+        help_narration = _trim_words(help_narration, max_scene_words)
+        if len(help_lines) == 0:
+            help_narration = "You do not have to face this alone. Ask a trusted person for help today."
+        add(help_narration, "Where to get help", "%s, %s" % (visuals[-2], style))
+
+        # 4. Close
+        close_narration = _sentence(CLOSERS[sum(ord(c) for c in title) % len(CLOSERS)])
+        if topic.get("category") == "mind":
+            spoken_so_far = " ".join(s["narration"] for s in scenes) + " " + close_narration
+            if "988" not in spoken_so_far:
+                close_narration += " Call or text 988."
+        add(close_narration, "One step is enough", "%s, %s" % (visuals[-1], style))
+        fillers = EXTRA_LINES
+        filler_tag = "One step at a time"
 
     # 5. Fit the total word limits without breaking the scene limits.
     def total():
         return sum(len(s["narration"].split()) for s in scenes)
 
     extra_i = 0
-    while total() < min_words and len(scenes) < max_scenes and extra_i < len(EXTRA_LINES):
-        line = EXTRA_LINES[extra_i]
+    while total() < min_words and len(scenes) < max_scenes and extra_i < len(fillers):
+        line = fillers[extra_i]
         extra_i += 1
         # Insert before the closing scene.
         if len(scenes) + 1 <= max_scenes:
             scenes.insert(len(scenes) - 1, {
                 "narration": line,
-                "onScreenText": "One step at a time",
+                "onScreenText": filler_tag,
                 "imagePrompt": "%s, %s" % (visuals[3 % len(visuals)], style),
             })
         if total() >= min_words:
@@ -210,18 +255,24 @@ def template_script(cfg, topic, resources):
             break
         scenes[longest]["narration"] = _trim_words(scenes[longest]["narration"], len(ws) - 2)
     if len(scenes) < min_scenes:
-        # Very short topics: add a supportive scene before the close.
+        # Very short topics: add one more scene before the close.
+        extra = fillers[0] if fillers else (LIGHT_EXTRA_LINES[0] if light else EXTRA_LINES[0])
         scenes.insert(len(scenes) - 1, {
-            "narration": EXTRA_LINES[0],
-            "onScreenText": "One step at a time",
+            "narration": extra,
+            "onScreenText": filler_tag,
             "imagePrompt": "%s, %s" % (visuals[4 % len(visuals)], style),
         })
 
     # Description and tags
     desc = template_description(cfg, topic, resources, title=title)
 
+    if light:
+        tag_source = [label.lower(), "illinois help network", "shorts",
+                      "comedy" if cat == "humor" else "uplifting", "everyday life", str(topic.get("category", ""))]
+    else:
+        tag_source = [label.lower(), "illinois help network", "shorts", "practical help", "hope", str(topic.get("category", ""))]
     tags = []
-    for t in [label.lower(), "illinois help network", "shorts", "practical help", "hope", str(topic.get("category", ""))]:
+    for t in tag_source:
         t = t.strip().lower()[:30]
         if t and t not in tags:
             tags.append(t)
@@ -284,6 +335,14 @@ def template_description(cfg, topic, resources, title=None):
         how = "; ".join(r.get("how") or []) or r.get("url", "")
         res_lines.append("- %s: %s. %s" % (r.get("name", ""), how, r.get("url", "")))
     site = site_url(cfg)
+    if validate.is_light_topic(topic):
+        site_line = ("More shorts and local help: " + site + "\n") if site else ""
+        help_block = ("Where to get help:\n" + "\n".join(res_lines) + "\n\n") if res_lines else ""
+        return (
+            "%s\n\n"
+            "A lighthearted short from Illinois Help Network. Made to give you a small laugh or a warm moment.\n\n"
+            "%s%s\n%s\n%s"
+        ) % (_sentence(title), help_block, site_line, prompts.AI_DISCLOSURE, prompts.DISCLAIMER)
     site_line = ("More help: " + site + "\n") if site else ""
     return (
         "%s\n\n"

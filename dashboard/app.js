@@ -59,7 +59,7 @@ const state = {
   project: null, projectPayload: null, draft: null, baseDraft: null, dirty: false,
   posts: {}, basePosts: {}, postsDirty: false, socialBusy: false, descBusy: false,
   studioSig: '', filter: 'all', studioNotice: '',
-  topics: null, topicsFilter: 'all', ideasBusy: false, ideasJob: null, ideasError: '', ideasNotice: '', ideasCategory: '', ideaCount: 3,
+  topics: null, topicsFilter: 'all', ideasBusy: false, ideasJob: null, ideasError: '', ideasNotice: '', ideasCategory: '', ideasMode: 'mix', ideaCount: 3,
   refBusy: false, refError: '', refUrl: '',
   uploadBusy: {}, uploadError: {},   connectError: '', connectJobId: '', settingsYtSig: '',
   configData: null, seenJobs: null, scheduleSig: '', settingsOk: false,
@@ -129,8 +129,8 @@ function catLabel(cat) {
 }
 
 function catShort(cat) {
-  const m = { money: 'Money', housing: 'Housing', mind: 'Mental health', rebuild: 'Rebuilding', community: 'Community', humor: 'Inspirational humor' };
-  return m[cat] || catLabel(cat) || cat;
+  const m = { money: 'Money', housing: 'Housing', mind: 'Mental health', rebuild: 'Rebuilding', community: 'Community', humor: 'Humor', uplift: 'Uplifting stories' };
+  return catLabel(cat) || m[cat] || cat;
 }
 
 function badge(status, label) {
@@ -214,7 +214,10 @@ function handleFinishedJobs(ov) {
       state.ideasBusy = false; state.ideasJob = null; ideasChanged = true;
       if (j.status === 'done') {
         const res = j.result || {};
-        state.ideasNotice = 'Added ' + ((res.added && res.added.length) || 0) + ' new idea(s) to the queue.' + (res.source === 'template' ? ' (Built-in ideas: no AI was used.)' : '');
+        const mix = res.mix || {};
+        const mixText = mix.light != null ? ' (' + mix.light + ' lighthearted, ' + mix.meaningful + ' meaningful)' : '';
+        state.ideasNotice = 'Added ' + ((res.added && res.added.length) || 0) + ' new idea(s) to the queue' + mixText + '.'
+          + (res.source === 'template' ? ' (Built-in ideas: no AI was used.)' : res.source === 'mixed' ? ' (Some built-in ideas were used.)' : '');
       }
       else state.ideasError = j.error || 'Idea generation failed.';
     } else if (j.kind === 'upload') {
@@ -369,10 +372,6 @@ async function loadIdeas() {
     return;
   }
   if (state.topics && state.topics.ai) state.ov && (state.ov.ai = state.topics.ai);
-  if (!state.ideasCategory) {
-    const first = (state.topics.categories || [])[0] || '';
-    state.ideasCategory = ((state.topics.categoryLabels || {})[first]) || first;
-  }
   renderIdeas();
 }
 
@@ -388,17 +387,19 @@ function ideasTick(ov) {
 }
 
 function topicCardHtml(t, labels) {
+  const isLight = t.tone === 'light' && t.category !== 'mind';
   const res = (t.resourceInfo || []).map((r) => `<span class="chip" title="${esc((r.how || []).join('; '))}">${esc(r.name)}</span>`).join('');
+  const resBlock = res || (isLight ? '<span class="hint">Lighthearted story: no help lines in the video. The site link stays in the description.</span>' : '');
   return `<article class="card topic-card ${t.used ? 'used' : ''}">
     <div class="topic-meta">
       <span class="chip cat">${esc(labels[t.category] || t.category)}</span>
-      ${t.tone === 'light' ? '<span class="chip warn">Light humor</span>' : ''}
+      ${isLight ? '<span class="chip warn">Lighthearted</span>' : ''}
       ${t.used ? '<span class="chip">Used</span>' : ''}
       ${t.createdBy === 'ai' ? '<span class="chip ok">AI idea</span>' : t.createdBy === 'template' ? '<span class="chip">Built-in idea</span>' : t.createdBy === 'owner' ? '<span class="chip ink">Your idea</span>' : ''}
     </div>
     <h4>${esc(t.title)}</h4>
     <ul>${(t.points || []).map((p) => `<li>${esc(p)}</li>`).join('')}</ul>
-    <div class="topic-meta">${res}</div>
+    <div class="topic-meta">${resBlock}</div>
     <div class="topic-foot">
       ${t.used
         ? (t.usedInfo && t.usedInfo.projectId ? `<button class="btn small" data-action="open-project" data-pid="${esc(t.usedInfo.projectId)}">Open project</button>` : '<span class="hint">Already used in a project.</span>')
@@ -414,8 +415,9 @@ function renderIdeas() {
   const labels = data.categoryLabels || {};
   const cats = (data.categories || []).slice();
   const topics = data.topics || [];
-  topics.forEach((t) => { if (t.category && !cats.includes(t.category)) cats.push(t.category); });
   const stats = data.stats || { total: topics.length, unused: topics.filter((t) => !t.used).length };
+  const validFilters = new Set(['all', 'unused', 'used'].concat(cats));
+  if (!validFilters.has(state.topicsFilter)) state.topicsFilter = 'all';
   const filters = [{ k: 'all', label: 'All' }, { k: 'unused', label: 'Unused' }, { k: 'used', label: 'Used' }]
     .concat(cats.map((c) => ({ k: c, label: labels[c] || c })));
   const shown = topics.filter((t) => {
@@ -424,19 +426,26 @@ function renderIdeas() {
     if (state.topicsFilter === 'used') return t.used;
     return t.category === state.topicsFilter;
   });
-  if (!state.ideasCategory) state.ideasCategory = labels[cats[0]] || cats[0] || '';
   const aiReady = !!(data.ai && data.ai.active);
   const refs = data.references || [];
+  const lightUnused = stats.lightUnused != null ? stats.lightUnused : 0;
+  const helpUnused = stats.meaningfulUnused != null ? stats.meaningfulUnused : 0;
+  const unusedTotal = stats.unused || 0;
+  const lightPct = unusedTotal ? Math.round((lightUnused / unusedTotal) * 100) : 0;
+  const modeOpts = [['mix', 'Balanced mix (60% light / 40% meaningful)'], ['light', 'Lighthearted fun only'], ['meaningful', 'Meaningful help topics only']];
 
   el.innerHTML = `
     <div class="card stack" style="margin-bottom:16px">
       <div class="spread"><h3 style="margin:0">Idea generator</h3><span class="chip ${aiReady ? 'ok' : 'warn'}">${aiReady ? 'AI ready: ' + esc(data.ai.active) : 'Built-in ideas (no AI)'}</span></div>
       <div class="gen-panel">
-        <p class="hint" style="max-width:62ch">Pick a category or type your own word (for example food, sleep, or jobs) to add new topics in that area. Ideas use only the checked help resources, and the titles are checked against your existing queue. Some ideas use gentle humor. ${aiReady ? 'AI writes fresh ideas.' : 'No AI is set up, so the button adds ready-made ideas from the built-in list, clearly labeled "Built-in idea". A new word needs AI: add a free Gemini key or start Ollama in Settings.'}</p>
+        <p class="hint" style="max-width:68ch">Leave the category blank for a balanced mix: about 60% lighthearted entertainment (humor, everyday life, uplifting stories with no help lines) and 40% meaningful help topics (with checked resources). Type a category or your own word to focus on one area instead. ${aiReady ? 'AI writes fresh ideas.' : 'No AI is set up, so the button adds ready-made ideas from the built-in list, clearly labeled "Built-in idea". A new word needs AI: add a free Gemini key or start Ollama in Settings.'}</p>
         <div class="gen-controls">
-          <label class="field"><span>Category or your own word</span>
-            <input type="text" id="idea-cat" list="idea-cat-list" maxlength="40" placeholder="Type a word, like food or sleep" value="${esc(state.ideasCategory)}" autocomplete="off">
+          <label class="field"><span>Category or your own word <em>— optional</em></span>
+            <input type="text" id="idea-cat" list="idea-cat-list" maxlength="40" placeholder="Leave blank for balanced mix" value="${esc(state.ideasCategory)}" autocomplete="off">
             <datalist id="idea-cat-list">${cats.map((c) => `<option value="${esc(labels[c] || c)}"></option>`).join('')}</datalist>
+          </label>
+          <label class="field"><span>Content mix <em>— when no category is set</em></span>
+            <select id="idea-mix">${modeOpts.map(([v, label]) => `<option value="${v}" ${state.ideasMode === v ? 'selected' : ''}>${esc(label)}</option>`).join('')}</select>
           </label>
           <label class="field" style="min-width:96px"><span>How many</span>
             <select id="idea-count">${[1, 2, 3, 4, 5].map((n) => `<option value="${n}" ${n === state.ideaCount ? 'selected' : ''}>${n}</option>`).join('')}</select>
@@ -450,7 +459,7 @@ function renderIdeas() {
     </div>
 
     <div class="section-head">
-      <div><h2>Idea queue</h2><p class="muted small">${stats.unused} unused of ${stats.total} topics. Each run picks the next unused topic in category rotation.</p></div>
+      <div><h2>Idea queue</h2><p class="muted small">${stats.unused} unused of ${stats.total} topics. Each auto-picked video follows a 60/40 mix: 3 lighthearted stories, then 2 meaningful help topics. Unused queue now: ${lightUnused} lighthearted (${lightPct}%) and ${helpUnused} meaningful.</p></div>
     </div>
     <div class="filters">
       ${filters.map((f) => {
@@ -460,18 +469,31 @@ function renderIdeas() {
     </div>
     ${shown.length ? `<div class="topic-grid">${shown.map((t) => topicCardHtml(t, labels)).join('')}</div>` : '<div class="card empty">No ideas in this filter yet.</div>'}
 
+    <details class="card" style="margin-top:16px">
+      <summary style="cursor:pointer;font-weight:700">Manage categories (${cats.length})</summary>
+      <div class="stack" style="margin-top:12px">
+        <p class="hint">Delete a category to remove it and its ideas from the queue. Existing projects are not deleted. Categories with ideas still in the queue will drop those ideas.</p>
+        <div class="row" style="flex-wrap:wrap;gap:8px">
+          ${cats.map((c) => `<span class="row" style="gap:6px;align-items:center;border:1px solid var(--line,#e6e1d5);border-radius:999px;padding:4px 6px 4px 10px">
+            <span>${esc(labels[c] || c)}</span>
+            <button class="btn tiny ghost danger" data-action="category-delete" data-cat="${esc(c)}" data-label="${esc(labels[c] || c)}">Delete</button>
+          </span>`).join('')}
+        </div>
+      </div>
+    </details>
+
     <details class="card" id="add-idea-box" style="margin-top:16px" ${state.addIdeaOpen ? 'open' : ''}>
       <summary style="cursor:pointer;font-weight:700">Add your own idea</summary>
       <div class="stack" style="margin-top:14px">
         <div class="form-grid">
           <label class="field full"><span>Title <em>— 6 to 75 characters, clear and honest</em></span><input type="text" id="ni-title" maxlength="75" placeholder="Example: How to ask for a payment plan without shame"></label>
           <label class="field"><span>Category</span><select id="ni-cat">${cats.map((c) => `<option value="${esc(c)}">${esc(labels[c] || c)}</option>`).join('')}</select></label>
-          <label class="field"><span>Help resources <em>— pick 1 to 5</em></span></label>
+          <label class="field"><span>Help resources <em>— pick 1 to 5 for help topics; not needed for lighthearted stories</em></span></label>
         </div>
         <div class="res-checks" id="ni-res">${(data.resources || []).map((r) => `<label class="check"><input type="checkbox" value="${esc(r.id)}"><span>${esc(r.name)}</span></label>`).join('')}</div>
         <label class="field"><span>Talking points <em>— 3 to 5 lines, one per line, each 24 words or fewer</em></span><textarea id="ni-points" rows="4" placeholder="List what you must pay first.&#10;Call the companies you owe before the due date.&#10;Ask 211 for local help."></textarea></label>
-        <label class="check"><input type="checkbox" id="ni-tone"><span>Gentle humor (light tone). Not used for mental health ideas.</span></label>
-        <div class="row"><button class="btn primary" data-action="add-idea">Add idea to queue</button><span class="hint">Mental health ideas always include 988 automatically.</span></div>
+        <label class="check"><input type="checkbox" id="ni-tone"><span>Lighthearted story (no help lines, no resources needed). Humor and Uplift categories are lighthearted automatically. Not used for mental health ideas.</span></label>
+        <div class="row"><button class="btn primary" data-action="add-idea">Add idea to queue</button><span class="hint">Help topics need at least one resource. Lighthearted stories do not. Mental health ideas always include 988 automatically.</span></div>
       </div>
     </details>
 
@@ -737,10 +759,10 @@ function workspaceHtml() {
   const toneLocked = !!pay.toneLocked || (((p.topic || {}).category || p.category) === 'mind');
   const tonePicker = toneLocked
     ? '<span class="chip" title="Mental health videos always use a calm, serious tone.">Tone: calm (mental health)</span>'
-    : `<label class="audio-tone" title="Used when the AI writes or rewrites the script"><span>Script tone</span>
+    : `<label class="audio-tone" title="Used when the AI writes or rewrites the script. Standard writes a help topic. Lighthearted writes a funny or uplifting story with no help lines."><span>Script tone</span>
         <select id="script-tone" aria-label="Script tone">
-          <option value="standard" ${pTone === 'standard' ? 'selected' : ''}>Standard</option>
-          <option value="light" ${pTone === 'light' ? 'selected' : ''}>Gentle humor</option>
+          <option value="standard" ${pTone === 'standard' ? 'selected' : ''}>Standard (help topic)</option>
+          <option value="light" ${pTone === 'light' ? 'selected' : ''}>Lighthearted story</option>
         </select></label>`;
   const toneInfo = tones.find((t) => t.id === au.musicTone) || { label: au.musicTone || 'Calm', note: '' };
   const formatBar = `<div class="audio-bar">
@@ -1785,16 +1807,32 @@ async function addIdea() {
 async function generateIdeas() {
   const category = String(($('#idea-cat') || {}).value || state.ideasCategory || '').trim();
   const count = Number(($('#idea-count') || {}).value || state.ideaCount || 3);
-  if (!category) { state.ideasError = 'Choose a category or type a word first.'; state.ideasNotice = ''; renderIdeas(); return; }
-  state.ideasCategory = category; state.ideaCount = count;
+  const mode = String(($('#idea-mix') || {}).value || state.ideasMode || 'mix');
+  state.ideasCategory = category; state.ideaCount = count; state.ideasMode = mode;
   state.ideasError = ''; state.ideasNotice = ''; state.ideasBusy = true; state.ideasJob = { kind: 'ideas', percent: 2, message: 'Sending the request', log: [] };
   renderIdeas();
   try {
-    const res = await api('/api/ideas', { method: 'POST', body: { category, count } });
+    const body = category ? { category, count } : { count, mode };
+    const res = await api('/api/ideas', { method: 'POST', body });
     state.ideasJob = res.job; renderIdeas();
   } catch (e) {
     state.ideasBusy = false; state.ideasJob = null; state.ideasError = e.message; renderIdeas();
   }
+}
+
+async function deleteCategory(cat, label) {
+  const name = label || cat;
+  if (!confirm('Delete the category "' + name + '"?\n\nIts ideas are removed from the queue. Existing projects are not deleted.')) return;
+  try {
+    const res = await api('/api/categories/' + encodeURIComponent(cat) + '/delete', { method: 'POST', body: {} });
+    state.topics = res.topics;
+    if (state.topicsFilter === cat) state.topicsFilter = 'all';
+    if (state.ideasCategory === label || state.ideasCategory === cat) state.ideasCategory = '';
+    state.ideasNotice = 'Category deleted: ' + name + '.';
+    renderIdeas();
+    toast('Category deleted.');
+    refreshOverview();
+  } catch (e) { toast(e.message, true); }
 }
 
 async function addReference() {
@@ -2006,6 +2044,7 @@ const ACTIONS = {
   'topic-filter': (ds) => { state.topicsFilter = ds.filter; renderIdeas(); },
   'topic-use': (ds) => useTopic(ds.topic),
   'topic-delete': (ds) => deleteTopic(ds.topic, ds.title),
+  'category-delete': (ds) => deleteCategory(ds.cat, ds.label),
   'add-idea': () => addIdea(),
   'ideas-generate': () => generateIdeas(),
   'ref-add': () => addReference(),
@@ -2112,7 +2151,7 @@ function bindEvents() {
         const pay = await api('/api/projects/' + encodeURIComponent(p.id) + '/tone', { method: 'POST', body: { tone: el.value } });
         state.projectPayload = pay; state.project = pay.project;
         state.studioSig = sigOf(pay.project);
-        toast(el.value === 'light' ? 'Script tone saved: gentle humor. Click Regenerate with AI to rewrite the script in this tone.' : 'Script tone saved: standard. Click Regenerate with AI to rewrite the script.');
+        toast(el.value === 'light' ? 'Script tone saved: lighthearted story. Click Regenerate with AI to rewrite it with no help lines.' : 'Script tone saved: standard help topic. Click Regenerate with AI to rewrite the script.');
         refreshOverview();
       } catch (err) { toast(err.message, true); renderStudio(); }
       return;
@@ -2136,6 +2175,7 @@ function bindEvents() {
       return;
     }
     if (el.id === 'idea-cat') { state.ideasCategory = el.value; return; }
+    if (el.id === 'idea-mix') { state.ideasMode = el.value || 'mix'; return; }
     if (el.id === 'idea-count') { state.ideaCount = Number(el.value) || 3; return; }
   });
 

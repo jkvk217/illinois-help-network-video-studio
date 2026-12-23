@@ -3,24 +3,30 @@
 Uses the configured AI model when one is ready. When AI is not set up (or its
 reply is unusable), it adds ready-made ideas from a built-in list for the
 chosen category. Template ideas are marked createdBy: "template".
+
+Content mix (see content_policy.py): about 60% of ideas are lighthearted
+entertainment with tone "light" and no help resources; about 40% are meaningful
+help topics with checked resource ids. Generate with no category to get the
+balanced mix. Light ideas are checked so hotlines and resource referrals stay
+out of the story. Mental health ideas always stay serious and include 988.
 """
 
 import re
 
+import content_policy as policy
 import llm
 import prompts
 import storage
 from storage import LOCK, RESOURCES_PATH, TOPICS_PATH, now_iso, slugify
 
 
-# Built-in ideas used when AI is not available. Each one lists only checked
-# resource ids and points of 24 words or fewer. Some carry tone: "light" for
-# gentle humor. Mental health ideas always use tone "gentle".
+# Built-in ideas used when AI is not available. Each meaningful idea lists only
+# checked resource ids and points of 24 words or fewer. Light ideas (categories
+# "humor" and "uplift") have no help resources: they are pure entertainment.
 TEMPLATE_IDEAS = {
     "money": [
         {
             "title": "Your grocery list called. It wants a plan.",
-            "tone": "light",
             "points": [
                 "Check what you already have in the cupboard before you shop.",
                 "Plan three cheap dinners from what you have, then buy only what fills the gaps.",
@@ -83,7 +89,6 @@ TEMPLATE_IDEAS = {
         },
         {
             "title": "Moving soon? A few ways to keep the cost down",
-            "tone": "light",
             "points": [
                 "Start with a list of what truly needs to move and what you can give away.",
                 "Ask friends, family, or neighbors for boxes and a few hours of help.",
@@ -188,7 +193,6 @@ TEMPLATE_IDEAS = {
         },
         {
             "title": "Interview outfit on a small budget",
-            "tone": "light",
             "points": [
                 "Check resale shops in the best part of town. Nice clothes often cost less there.",
                 "Ask a local clothing closet or shelter if they have interview clothes to lend.",
@@ -231,7 +235,6 @@ TEMPLATE_IDEAS = {
     "community": [
         {
             "title": "What to say when a neighbor's week goes sideways",
-            "tone": "light",
             "points": [
                 "Skip the advice and ask one simple question: how are you holding up?",
                 "Offer one small, real thing, like a meal or a ride to the store.",
@@ -283,62 +286,148 @@ TEMPLATE_IDEAS = {
     ],
     "humor": [
         {
-            "title": "Good news: small wins still count",
+            "title": "Your squeaky shoe is now part of the show",
             "tone": "light",
             "points": [
-                "Small wins count. A warm meal, clean clothes, and a full tank of gas are good days.",
-                "Keep a short list of things that went right, even silly ones like finding a parking spot.",
-                "Share one small win with a neighbor. Good news gets bigger when you pass it on.",
-                "If you want local help or a friendly voice, call 211. No problem is too small.",
+                "Every step to the mailbox sounds like a tiny door opening. Squeak. Squeak.",
+                "The neighbor's cat looks up, judging the rhythm like a music critic.",
+                "You try walking on your toes. The squeak just gets higher and happier.",
+                "By the time you get home, the whole sidewalk feels like a stage.",
             ],
-            "resources": ["211", "site", "findhelp"],
+            "resources": [],
         },
         {
-            "title": "A pep talk from your grocery list",
+            "title": "The elevator button that nobody needs to press twice",
             "tone": "light",
             "points": [
-                "Your grocery list is not judging you. It is just happy to be invited.",
-                "Pick one cheap meal you already know how to make, and add the ingredients to the list.",
-                "Store brands and frozen vegetables do the job and cost less. Your list will not mind.",
-                "Call 211 or visit feedingamerica.org if the list looks longer than your budget.",
+                "Someone already pressed the down button, but the next person presses it again for luck.",
+                "Everyone nods like the elevator needed the extra encouragement.",
+                "The doors open. A small fanfare plays in your head.",
+                "You step in feeling like the ceremony went well.",
             ],
-            "resources": ["211", "feedingamerica", "findhelp"],
+            "resources": [],
         },
         {
-            "title": "Your bus is late. Your comeback is not.",
+            "title": "The pasta pot that learned to whistle",
             "tone": "light",
             "points": [
-                "Waiting is not the same as standing still. You are still headed somewhere.",
-                "Use the wait to take one slow breath and notice one thing that is going right.",
-                "A late bus is not a lost day. You can still get where you are going.",
-                "If a ride or fare is a problem, call 211 to ask about local transportation help.",
+                "The lid starts to rattle. The pot is clearly trying to tell you something.",
+                "You turn down the heat. The pot settles and pretends nothing happened.",
+                "Two minutes later it is at it again, louder and more dramatic.",
+                "Dinner is served, with one slightly dramatic kitchen performance.",
             ],
-            "resources": ["211", "findhelp", "site"],
+            "resources": [],
         },
         {
-            "title": "The dirty dishes are not the boss of you",
+            "title": "The one chair that holds all your laundry",
             "tone": "light",
             "points": [
-                "You do not have to clean the whole kitchen. One plate counts as progress.",
-                "Set a timer for five minutes and do only what you can in that time.",
-                "When the timer rings, stop and feel good about it. The rest can wait.",
-                "If daily tasks feel too heavy for weeks, call or text 988 for free, private support.",
+                "No one knows how the chair got this job. It has never applied for it.",
+                "Every clean shirt passes through the chair before it reaches the closet.",
+                "You clear it off on Sunday. By Tuesday, the chair is back in charge.",
+                "Some say it is furniture. Others say it is the real boss of the house.",
             ],
-            "resources": ["988", "211", "crisistextline"],
+            "resources": [],
         },
         {
-            "title": "You fixed something with tape. That counts.",
+            "title": "The microwave beep has a secret language",
             "tone": "light",
             "points": [
-                "A wobbly chair, a button, or a ripped hem: a small fix saves money and feels good.",
-                "Look around for one thing you can mend or tighten today with what you already have.",
-                "Ask a neighbor for a tool or a hand. Borrowing builds good will, not debt.",
-                "Call 211 to find local repair programs, tool libraries, or help with a big repair.",
+                "One beep means the food is ready. Three beeps mean it has decided you need a minute.",
+                "You press stop. The microwave gives one long beep that sounds almost offended.",
+                "You apologize to an appliance. It beeps again, softer this time.",
+                "Sometimes a hot burrito is worth a small negotiation.",
             ],
-            "resources": ["211", "site", "findhelp"],
+            "resources": [],
+        },
+        {
+            "title": "The phone charger that only works at a friend's house",
+            "tone": "light",
+            "points": [
+                "At home, the charger sits on the table like a decorative noodle.",
+                "Plug it in at your friend's place, and it charges like a champion.",
+                "You have started calling it the vacation charger.",
+                "Your friend says it just likes their snacks better.",
+            ],
+            "resources": [],
+        },
+    ],
+    "uplift": [
+        {
+            "title": "A neighbor's lemonade stand made the whole street smile",
+            "tone": "light",
+            "points": [
+                "Two kids set up a table at the end of the block with a hand-painted sign.",
+                "The first customer pays with a handful of change and a big tip: one dad joke.",
+                "Soon three neighbors are standing around, laughing in the afternoon sun.",
+                "The lemonade runs out. The good mood stays all evening.",
+            ],
+            "resources": [],
+        },
+        {
+            "title": "The rainy day that turned into a blanket fort",
+            "tone": "light",
+            "points": [
+                "The picnic gets canceled, so the family brings the blankets to the living room.",
+                "Chairs, pillows, and one brave sheet become a fort with room for everyone.",
+                "They read old comics by flashlight and invent a new rule: snacks are allowed inside.",
+                "Rain taps the window while the fort stays warm and bright.",
+            ],
+            "resources": [],
+        },
+        {
+            "title": "A perfectly ripe peach at the right moment",
+            "tone": "light",
+            "points": [
+                "You pick it up at the market without thinking and take a bite at the bus stop.",
+                "It is sweet and juicy and exactly what the afternoon needed.",
+                "You eat it slowly while the sun goes down behind the buildings.",
+                "No lesson. Just a really good peach on a good day.",
+            ],
+            "resources": [],
+        },
+        {
+            "title": "The radio played a song from your best day",
+            "tone": "light",
+            "points": [
+                "You turn the key and a familiar song spills out of the speakers.",
+                "Suddenly you are back at that cookout, that road trip, that perfect summer.",
+                "You drum the wheel at the red light. The driver next to you smiles.",
+                "The light turns green. The song stays with you all the way home.",
+            ],
+            "resources": [],
+        },
+        {
+            "title": "A tiny garden grows in a cracked coffee mug",
+            "tone": "light",
+            "points": [
+                "A chipped mug with a hairline crack finds a new job on the windowsill.",
+                "A few beans sprout and reach for the morning light.",
+                "Every day the mug has a little more green and a little more swagger.",
+                "It is not a farm. It is still a wonderful thing to water.",
+            ],
+            "resources": [],
+        },
+        {
+            "title": "The bubble wrap that made the whole office giggle",
+            "tone": "light",
+            "points": [
+                "A package arrives and someone sets the bubble wrap on the break room table.",
+                "One pop. Then another. Then five people are hunched over it, seriously at work.",
+                "The boss walks in, raises an eyebrow, and pops one too.",
+                "The afternoon feels lighter. Nobody mentions it. Everyone notices.",
+            ],
+            "resources": [],
         },
     ],
 }
+
+# Help-line mentions that do not belong in a light story idea.
+_LIGHT_BANNED_RE = re.compile(
+    r"(?i)(?:\b211\b|\b988\b|\b741741\b|\b838255\b|\b88788\b|\bfindhelp\b|\bfeedingamerica\b|"
+    r"\bsamhsa\b|\bhud\.gov\b|\busa\.gov\b|211\.org|988lifeline|where to get help|"
+    r"crisis line|hotline|helpline|call or text|https?://)"
+)
 
 
 def load_topics_doc():
@@ -354,25 +443,26 @@ def resources_for(topic):
     return [by_id[rid] for rid in (topic.get("resources") or []) if rid in by_id]
 
 
+def _kind_of(category):
+    """Light entertainment categories use the light story path. All others are meaningful help."""
+    return "light" if str(category or "") in policy.LIGHT_CATEGORIES else "meaningful"
+
+
+def _light_idea_bad(title, points):
+    """True when a supposedly light idea mentions a help line, resource, or link."""
+    text = " ".join([str(title or "")] + [str(p or "") for p in (points or [])])
+    low = text.lower()
+    if _LIGHT_BANNED_RE.search(text):
+        return True
+    return any(phrase in low for phrase in policy.LIGHT_STORY_BANNED)
+
+
 def template_ideas(category, count, existing_titles):
-    """Pick unused ready-made ideas for a category. Includes gentle humor when it can."""
+    """Pick unused ready-made ideas for a category."""
     pool = TEMPLATE_IDEAS.get(category) or []
     known = {str(t).strip().lower() for t in existing_titles}
     unused = [it for it in pool if it["title"].strip().lower() not in known]
-    light = [it for it in unused if it.get("tone") == "light"]
-    normal = [it for it in unused if it.get("tone") != "light"]
-    out = []
-    if count >= 2 and light:
-        out.append(light.pop(0))
-    for it in normal:
-        if len(out) >= count:
-            break
-        out.append(it)
-    for it in light:
-        if len(out) >= count:
-            break
-        out.append(it)
-    return out[:count]
+    return unused[:count]
 
 
 def generate_ideas(cfg, category, count, log=print):
@@ -380,8 +470,14 @@ def generate_ideas(cfg, category, count, log=print):
 
     Uses AI when it is ready. If AI is not available or gives no usable ideas,
     adds ready-made ideas from the built-in list (source: "template").
+    Light categories ("humor", "uplift") produce light stories with no help
+    resources. Other categories produce meaningful help topics with resources.
     """
     count = max(1, min(int(count or 3), 5))
+    category = str(category or "").strip()
+    kind = _kind_of(category)
+    if category == "mind":
+        kind = "meaningful"
     doc = load_topics_doc()
     resources = load_resources()
     refs = (cfg.get("channel") or {}).get("referenceChannels") or []
@@ -395,9 +491,9 @@ def generate_ideas(cfg, category, count, log=print):
     raw = None
     ai_ready = bool((llm.status(cfg) or {}).get("active"))
     if ai_ready:
-        system, prompt = prompts.ideas_prompt(cfg, category, count, existing, resources, refs)
+        system, prompt = prompts.ideas_prompt(cfg, category, count, existing, resources, refs, kind=kind)
         try:
-            data, model, _ = llm.generate_json(cfg, system, prompt, kind="research", temperature=0.9, log=log)
+            data, model, _ = llm.generate_json(cfg, system, prompt, kind="research", temperature=0.95, log=log)
             raw = data.get("topics") if isinstance(data, dict) else None
             if not isinstance(raw, list):
                 ai_error = "The AI reply had no topics list."
@@ -411,11 +507,6 @@ def generate_ideas(cfg, category, count, log=print):
             continue
         title = re.sub(r"\s+", " ", str(item.get("title", ""))).strip()
         points = [re.sub(r"\s+", " ", str(p)).strip() for p in (item.get("points") or []) if str(p).strip()][:5]
-        rids = []
-        for rid in item.get("resources") or []:
-            rid = str(rid).strip()
-            if rid in res_by_id and rid not in rids:
-                rids.append(rid)
         if len(title) < 6 or len(title) > 75:
             skipped.append(title or "(missing title)")
             continue
@@ -425,11 +516,21 @@ def generate_ideas(cfg, category, count, log=print):
         if title.lower() in known_titles:
             skipped.append(title + " (duplicate)")
             continue
-        if category == "mind" and "988" not in rids:
-            rids.insert(0, "988")
-        if not rids:
-            skipped.append(title + " (no valid resource)")
-            continue
+        rids = []
+        if kind == "light":
+            if _light_idea_bad(title, points):
+                skipped.append(title + " (mentions help resources, not a light story)")
+                continue
+        else:
+            for rid in item.get("resources") or []:
+                rid = str(rid).strip()
+                if rid in res_by_id and rid not in rids:
+                    rids.append(rid)
+            if category == "mind" and "988" not in rids:
+                rids.insert(0, "988")
+            if not rids:
+                skipped.append(title + " (no valid resource)")
+                continue
         tid = category + "-" + slugify(title)
         base = tid
         n = 2
@@ -441,11 +542,11 @@ def generate_ideas(cfg, category, count, log=print):
             "category": category,
             "title": title,
             "points": points,
-            "resources": rids[:4],
+            "resources": [] if kind == "light" else rids[:4],
             "createdBy": "ai",
             "createdAt": now_iso(),
         }
-        if category != "mind" and (category == "humor" or str(item.get("tone") or "").strip().lower() in ("light", "light-hearted", "humorous", "humor", "funny")):
+        if kind == "light":
             topic["tone"] = "light"
         added.append(topic)
         known_titles.add(title.lower())
@@ -460,11 +561,16 @@ def generate_ideas(cfg, category, count, log=print):
         for item in picks:
             title = item["title"].strip()
             points = list(item["points"])
-            rids = [rid for rid in item["resources"] if rid in res_by_id]
-            if category == "mind" and "988" not in rids:
-                rids.insert(0, "988")
-            if not rids:
+            if kind == "light" and _light_idea_bad(title, points):
                 continue
+            rids = [rid for rid in (item.get("resources") or []) if rid in res_by_id]
+            if kind == "light":
+                rids = []
+            else:
+                if category == "mind" and "988" not in rids:
+                    rids.insert(0, "988")
+                if not rids:
+                    continue
             tid = category + "-" + slugify(title)
             base = tid
             n = 2
@@ -472,8 +578,9 @@ def generate_ideas(cfg, category, count, log=print):
                 tid = "%s-%d" % (base, n)
                 n += 1
             topic = {"id": tid, "category": category, "title": title, "points": points,
-                     "resources": rids[:4], "createdBy": "template", "createdAt": now_iso()}
-            if category != "mind" and item.get("tone") == "light":
+                     "resources": [] if kind == "light" else rids[:4],
+                     "createdBy": "template", "createdAt": now_iso()}
+            if kind == "light":
                 topic["tone"] = "light"
             added.append(topic)
             known_titles.add(title.lower())
@@ -505,3 +612,91 @@ def generate_ideas(cfg, category, count, log=print):
         fresh.setdefault("topics", []).extend(added)
         storage.save_json(TOPICS_PATH, fresh)
     return {"added": added, "skipped": skipped, "model": model, "source": source, "warning": warning}
+
+
+def _spread(cats, n):
+    """Split n ideas across categories as evenly as possible: [(category, count), ...]."""
+    if n <= 0 or not cats:
+        return []
+    order = []
+    counts = {}
+    for i in range(n):
+        c = cats[i % len(cats)]
+        if c not in counts:
+            counts[c] = 0
+            order.append(c)
+        counts[c] += 1
+    return [(c, counts[c]) for c in order]
+
+
+def generate_stories(cfg, count, mode="mix", category="", log=print):
+    """Add ideas using the 60/40 content mix.
+
+    With a category, ideas stay in that category and follow its kind (light for
+    humor/uplift, meaningful help for the rest). With no category and mode
+    "mix", the batch is split between light entertainment and meaningful help
+    so the unused queue stays near 60% light and 40% meaningful. Modes "light"
+    and "meaningful" add only that kind.
+    """
+    count = max(1, min(int(count or 3), 5))
+    if category:
+        res = generate_ideas(cfg, category, count, log=log)
+        added = res.get("added") or []
+        light_n = sum(1 for t in added if policy.is_light_topic(t))
+        res["mix"] = {"light": light_n, "meaningful": len(added) - light_n}
+        return res
+
+    mode = str(mode or "mix").strip().lower()
+    if mode not in ("mix", "light", "meaningful"):
+        mode = "mix"
+    light_cats = policy.light_categories(cfg)
+    help_cats = policy.meaningful_categories(cfg)
+    if mode == "light":
+        light_n, help_n = count, 0
+    elif mode == "meaningful":
+        light_n, help_n = 0, count
+    else:
+        state = storage.load_json(storage.STATE_PATH, {}) or {}
+        doc = load_topics_doc()
+        light_n, help_n = policy.plan_batch_mix(cfg, count, doc.get("topics") or [],
+                                                state.get("usedTopics") or {})
+    if light_n and not light_cats:
+        raise llm.LLMError("No lighthearted category is left. Add one back, or choose meaningful ideas.")
+    if help_n and not help_cats:
+        raise llm.LLMError("No meaningful category is left. Add one back, or choose lighthearted ideas.")
+
+    groups = _spread(light_cats, light_n) + _spread(help_cats, help_n)
+    added, skipped, models, warnings, errors = [], [], [], [], []
+    sources = set()
+    for cat, n in groups:
+        try:
+            res = generate_ideas(cfg, cat, n, log=log)
+        except llm.LLMError as e:
+            errors.append(str(e))
+            log("    Could not add %d idea(s) in %s: %s" % (n, cat, e))
+            continue
+        added.extend(res.get("added") or [])
+        skipped.extend(res.get("skipped") or [])
+        if res.get("model"):
+            models.append(res["model"])
+        if res.get("warning"):
+            warnings.append(res["warning"])
+        sources.add(res.get("source") or "ai")
+    if not added:
+        raise llm.LLMError(errors[0] if errors else "No ideas could be added.")
+    if sources == {"ai"}:
+        source = "ai"
+    elif sources == {"template"}:
+        source = "template"
+    else:
+        source = "mixed"
+    warning = " ".join(dict.fromkeys(warnings))
+    light_added = sum(1 for t in added if policy.is_light_topic(t))
+    return {
+        "added": added,
+        "skipped": skipped,
+        "model": ", ".join(dict.fromkeys(models)),
+        "source": source,
+        "warning": warning,
+        "mix": {"light": light_added, "meaningful": len(added) - light_added},
+    }

@@ -21,6 +21,7 @@ import uuid
 from datetime import datetime, timezone
 
 import captions as captions_mod
+import content_policy as policy
 import ideas as ideas_mod
 import llm
 import musicgen
@@ -54,6 +55,16 @@ STATUS_ORDER = ["ready_for_review", "script_ready", "writing", "producing", "app
 
 PID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,80}$")
 
+DEFAULT_CATEGORY_LABELS = {
+    "money": "Money and daily survival",
+    "housing": "Housing, rent and utilities",
+    "mind": "Mental health and hard days",
+    "rebuild": "Rebuilding after a setback",
+    "community": "Community, kindness and giving",
+    "humor": "Humor and playful shorts",
+    "uplift": "Uplifting and everyday stories",
+}
+
 
 class PipelineError(RuntimeError):
     def __init__(self, message, status=400):
@@ -69,8 +80,10 @@ def load_config():
     cfg = storage.load_json(CONFIG_PATH, {}) or {}
     cfg.setdefault("channel", {"name": "Illinois Help Network", "siteUrl": "", "tagline": "", "referenceChannels": []})
     cfg["channel"].setdefault("referenceChannels", [])
-    cfg.setdefault("categories", ["money", "housing", "mind", "rebuild", "community", "humor"])
-    cfg.setdefault("categoryLabels", {})
+    cfg.setdefault("categories", ["money", "housing", "mind", "rebuild", "community", "humor", "uplift"])
+    labels = cfg.setdefault("categoryLabels", {})
+    for cid, text in DEFAULT_CATEGORY_LABELS.items():
+        labels.setdefault(cid, text)
     cfg.setdefault("voice", {"name": "en-US-AvaMultilingualNeural", "rate": "-4%", "pitch": "-2Hz"})
     cfg.setdefault("video", {})
     cfg["video"].setdefault("orientation", "vertical")
@@ -121,6 +134,7 @@ def load_state():
     state.setdefault("usedTopics", {})
     state.setdefault("published", [])
     state.setdefault("categoryTurn", 0)
+    state.setdefault("mixTurn", 0)
     return state
 
 
@@ -220,20 +234,42 @@ def _neg_time(text):
 
 
 def pick_next_topic(cfg, state):
+    """Pick the next unused topic, keeping the channel near 60% light and 40% meaningful.
+
+    The pattern is 3 lighthearted stories, then 2 meaningful help topics. Within
+    the chosen kind, categories rotate. If the queue has run out of one kind,
+    the other kind is used so a video can still be made.
+    """
     topics = load_topics().get("topics") or []
     used = state.get("usedTopics") or {}
     unused = [t for t in topics if t.get("id") not in used]
     if not unused:
         raise PipelineError("Every topic in the queue has been used. Generate new ideas or add a topic first.")
+    light_pool = [t for t in unused if policy.is_light_topic(t)]
+    help_pool = [t for t in unused if not policy.is_light_topic(t)]
+    want = policy.next_kind(state, bool(light_pool), bool(help_pool))
+    pool = light_pool if want == "light" else help_pool
+    if not pool:
+        pool = unused
     cats = cfg.get("categories") or []
+    want_cats = [c for c in cats if (c in policy.LIGHT_CATEGORIES) == (want == "light")]
     turn = int(state.get("categoryTurn") or 0)
-    if cats:
-        for k in range(len(cats)):
-            cat = cats[(turn + k) % len(cats)]
-            for t in unused:
+    chosen = None
+    next_turn = turn
+    if want_cats:
+        for k in range(len(want_cats)):
+            cat = want_cats[(turn + k) % len(want_cats)]
+            for t in pool:
                 if t.get("category") == cat:
-                    return t, (turn + k) % len(cats)
-    return unused[0], turn
+                    chosen = t
+                    next_turn = (turn + k) % len(want_cats)
+                    break
+            if chosen:
+                break
+    if chosen is None:
+        chosen = pool[0]
+    state["mixTurn"] = int(state.get("mixTurn") or 0) + 1
+    return chosen, next_turn
 
 
 def create_project(cfg=None, state=None, topic=None, topic_id=None, custom=None):
@@ -287,6 +323,8 @@ def create_project(cfg=None, state=None, topic=None, topic_id=None, custom=None)
             st.setdefault("usedTopics", {})[topic["id"]] = {"projectId": pid, "at": now}
             if state.get("categoryTurn") is not None and state["categoryTurn"] != st.get("categoryTurn"):
                 st["categoryTurn"] = state["categoryTurn"]
+            if state.get("mixTurn") is not None and state["mixTurn"] != st.get("mixTurn"):
+                st["mixTurn"] = state["mixTurn"]
             save_state(st)
     return project
 
@@ -307,12 +345,20 @@ def _clean_custom_topic(cfg, custom):
         raise PipelineError("Add 3 to 5 talking points, one per line.")
     by_id = {r["id"]: r for r in load_resources()}
     rids = [str(x) for x in (custom.get("resources") or []) if str(x) in by_id]
-    if not rids:
-        raise PipelineError("Choose at least one help resource.")
-    if category == "mind" and "988" not in rids:
-        rids.insert(0, "988")
-    return {"id": "custom-" + slugify(title), "category": category, "title": title,
-            "points": points, "resources": rids[:5], "createdBy": "owner", "createdAt": now_iso()}
+    light = category != "mind" and (category in policy.LIGHT_CATEGORIES
+                                    or str(custom.get("tone") or "").strip().lower() == "light")
+    if light:
+        rids = []
+    else:
+        if not rids:
+            raise PipelineError("Choose at least one help resource.")
+        if category == "mind" and "988" not in rids:
+            rids.insert(0, "988")
+    topic = {"id": "custom-" + slugify(title), "category": category, "title": title,
+             "points": points, "resources": rids[:5], "createdBy": "owner", "createdAt": now_iso()}
+    if light:
+        topic["tone"] = "light"
+    return topic
 
 
 def delete_project(pid):
@@ -426,15 +472,15 @@ TONE_IDS = ("standard", "light")
 
 
 def project_tone(p):
-    """Tone for the script writer: 'light' for gentle humor, else 'standard'."""
-    t = str(p.get("tone") or "").strip().lower()
-    if t in TONE_IDS:
-        return t
+    """Tone for the script writer: 'light' for lighthearted stories, else 'standard'."""
     topic = p.get("topic") or {}
     if str(topic.get("category") or "") == "mind":
         return "standard"
-    if str(topic.get("tone") or "").strip().lower() == "light" or str(topic.get("category") or "") == "humor":
+    if policy.is_light_topic(topic):
         return "light"
+    t = str(p.get("tone") or "").strip().lower()
+    if t in TONE_IDS:
+        return t
     return "standard"
 
 
@@ -451,19 +497,19 @@ def tone_topic(p):
 
 
 def set_project_tone(pid, tone):
-    """Save the script tone for one video: standard, or light (gentle humor)."""
+    """Save the script tone for one video: standard (help topic), or light (lighthearted story)."""
     p = load_project(pid)
     if _active_for(pid):
         raise PipelineError("A task is running for this project. Wait for it to finish.")
     tone = str(tone or "").strip().lower()
     if tone not in TONE_IDS:
-        raise PipelineError("Choose the script tone: standard or light (gentle humor).")
+        raise PipelineError("Choose the script tone: standard or light (lighthearted story).")
     if tone == "light" and str((p.get("topic") or {}).get("category") or "") == "mind":
-        raise PipelineError("Gentle humor is not used for mental health ideas.")
+        raise PipelineError("Lighthearted stories are not used for mental health topics.")
     old = project_tone(p)
     p["tone"] = tone
     if tone != old:
-        _proj_log(p, "Script tone set to %s." % ("gentle humor (light)" if tone == "light" else "standard"))
+        _proj_log(p, "Script tone set to %s." % ("lighthearted story" if tone == "light" else "standard"))
     save_project(p)
     return p
 
@@ -871,7 +917,7 @@ def job_script(job, project_id):
     save_project(p)
     _job_set(job, stage="script", percent=20, message="Asking the AI writer for a draft")
     if project_tone(p) == "light":
-        _proj_log(p, "Script tone: gentle humor (light).")
+        _proj_log(p, "Script tone: lighthearted story (no help resources in the narration).")
     script, meta = script_writer.write_script(cfg, tone_topic(p), ideas_mod.resources_for(p["topic"]), log=log)
     p = load_project(project_id)
     out = p.get("output")
@@ -888,13 +934,15 @@ def job_script(job, project_id):
     return {"source": meta.get("source"), "model": meta.get("model", ""), "warning": meta.get("warning", "")}
 
 
-def job_ideas(job, category, count):
+def job_ideas(job, category, count, mode="mix"):
     cfg = load_config()
     log = lambda m: _job_log(job, m)
     _job_set(job, stage="ideas", percent=25, message="Generating %d new idea(s)" % int(count))
-    result = ideas_mod.generate_ideas(cfg, category, int(count), log=log)
-    _job_log(job, "Added %d new idea(s) to the queue (source: %s). %s" % (
-        len(result.get("added") or []), result.get("source", "ai"), result.get("warning") or ""))
+    result = ideas_mod.generate_stories(cfg, int(count), mode=mode, category=category, log=log)
+    mix = result.get("mix") or {}
+    _job_log(job, "Added %d new idea(s) to the queue (%d light, %d meaningful; source: %s). %s" % (
+        len(result.get("added") or []), mix.get("light", 0), mix.get("meaningful", 0),
+        result.get("source", "ai"), result.get("warning") or ""))
     return result
 
 
@@ -1128,8 +1176,8 @@ def start_script_job(project_id):
     return enqueue("script", project_id, job_script, project_id=project_id)
 
 
-def start_ideas_job(category, count):
-    return enqueue("ideas", None, job_ideas, category=category, count=int(count))
+def start_ideas_job(category, count, mode="mix"):
+    return enqueue("ideas", None, job_ideas, category=category, count=int(count), mode=mode)
 
 
 def start_produce_job(project_id):
@@ -1283,8 +1331,11 @@ def _cli(argv):
         print("Approved:", p["id"], p["status"])
         return 0
     if cmd == "ideas":
-        # pipeline.py ideas <category> <count>
-        job = run_sync("ideas", job_ideas, category=argv[1], count=int(argv[2]) if len(argv) > 2 else 3)
+        # pipeline.py ideas [category] [count]  (category "mix" or empty = balanced mix)
+        arg = argv[1] if len(argv) > 1 else ""
+        cat = "" if arg in ("", "mix") else arg
+        mode = "mix" if not cat else "single"
+        job = run_sync("ideas", job_ideas, category=cat, count=int(argv[2]) if len(argv) > 2 else 3, mode=mode)
         print("Result: %s %s" % (job["status"], job.get("error") or len((job.get("result") or {}).get("added") or [])))
         return 0 if job["status"] == "done" else 1
     print("Unknown command:", cmd)

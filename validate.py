@@ -6,6 +6,8 @@ no invented links, no promises, and a crisis line on mental health topics.
 
 import re
 
+import content_policy as policy
+
 DISCLAIMER = "This video is general information, not medical, legal, or financial advice."
 DISCLAIMER_TAIL = "not medical, legal, or financial advice"
 AI_DISCLOSURE = "Narration and visuals were made with AI tools."
@@ -29,6 +31,11 @@ PHONE_RE = re.compile(
 )
 URL_RE = re.compile(r"https?://[^\s)\"'<>]+")
 ALWAYS_OK_NUMBERS = {"988", "211", "911"}
+
+
+def is_light_topic(topic):
+    """True for a lighthearted entertainment topic (never a mental health topic)."""
+    return policy.is_light_topic(topic)
 
 
 def _digits(text):
@@ -181,6 +188,22 @@ def validate_script(script, topic, resources, cfg):
         spoken = " ".join(str(sc.get("narration", "")) for sc in scenes if isinstance(sc, dict))
         if "988" not in spoken:
             errs.append("mental health topic: the narration must include 988")
+
+    # Light stories with no help resources must keep hotlines, referrals, and
+    # links out of the spoken words. The description still carries the site link.
+    if is_light_topic(topic) and not (topic.get("resources") or []):
+        spoken_parts = []
+        for sc in scenes:
+            if isinstance(sc, dict):
+                spoken_parts.append(str(sc.get("narration", "")))
+                spoken_parts.append(str(sc.get("onScreenText", "")))
+        spoken = "\n".join(spoken_parts)
+        low = spoken.lower()
+        if PHONE_RE.search(spoken) or URL_RE.search(spoken):
+            errs.append("lighthearted topic: keep phone numbers, hotlines, and links out of the narration")
+        for phrase in policy.LIGHT_STORY_BANNED:
+            if phrase in low:
+                errs.append('lighthearted topic: keep help referrals out of the narration ("%s")"' % phrase)
 
     return errs
 

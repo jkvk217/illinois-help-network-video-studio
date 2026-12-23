@@ -10,6 +10,7 @@ only on a network you trust).
 """
 
 import argparse
+import content_policy as policy
 import hmac
 import html
 import io
@@ -95,6 +96,7 @@ PROJECT_PATH_RE = re.compile(r"^/api/projects/([A-Za-z0-9][A-Za-z0-9._-]{0,80})(
 JOB_RE = re.compile(r"^/api/jobs/([a-f0-9]+)$")
 TOPIC_RE = re.compile(r"^/api/topics/([A-Za-z0-9._-]+)(?:/(delete))?$")
 REF_RE = re.compile(r"^/api/references/(\d+)(?:/(delete))?$")
+CATEGORY_RE = re.compile(r"^/api/categories/([A-Za-z0-9._-]+)/delete$")
 MEDIA_PATH_RE = re.compile(r"^/media/([A-Za-z0-9][A-Za-z0-9._-]{0,80})/(.+)$")
 
 
@@ -374,6 +376,9 @@ def _resolve_idea_category(cfg, raw):
     if cid not in cats:
         with LOCK:
             fresh = pipeline.load_config()
+            cats_now = fresh.setdefault("categories", [])
+            if cid not in cats_now:
+                cats_now.append(cid)
             fresh.setdefault("categoryLabels", {})[cid] = clean
             pipeline.save_config(fresh)
     return cid
@@ -398,13 +403,18 @@ def _clean_new_topic(payload):
         raise ApiError("Each talking point must be 24 words or fewer.")
     by_id = {r["id"]: r for r in pipeline.load_resources()}
     rids = [str(x) for x in (payload.get("resources") or []) if str(x) in by_id]
-    if not rids:
-        raise ApiError("Choose at least one help resource.")
-    if category == "mind" and "988" not in rids:
-        rids.insert(0, "988")
+    light = category != "mind" and (category in policy.LIGHT_CATEGORIES
+                                    or str(payload.get("tone") or "").strip().lower() == "light")
+    if light:
+        rids = []
+    else:
+        if not rids:
+            raise ApiError("Choose at least one help resource. Lighthearted stories do not need resources.")
+        if category == "mind" and "988" not in rids:
+            rids.insert(0, "988")
     topic = {"id": "own-" + slugify(title), "category": category, "title": title, "points": points,
              "resources": rids[:5], "createdBy": "owner", "createdAt": now_iso()}
-    if category != "mind" and str(payload.get("tone") or "").strip().lower() == "light":
+    if light:
         topic["tone"] = "light"
     return topic
 
@@ -740,9 +750,17 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json(200, self._create_project(body))
             if path == "/api/ideas":
                 cfg = pipeline.load_config()
-                category = _resolve_idea_category(cfg, body.get("category"))
+                raw_cat = str(body.get("category") or "").strip()
+                mode = str(body.get("mode") or "mix").strip().lower()
                 count = int(body.get("count") or 3)
-                job = pipeline.start_ideas_job(category, max(1, min(count, 5)))
+                if raw_cat:
+                    category = _resolve_idea_category(cfg, raw_cat)
+                    mode = "single"
+                else:
+                    category = ""
+                    if mode not in ("mix", "light", "meaningful"):
+                        mode = "mix"
+                job = pipeline.start_ideas_job(category, max(1, min(count, 5)), mode)
                 return self._json(200, {"job": pipeline.get_job(job["id"])})
             if path == "/api/topics":
                 topic = _clean_new_topic(body)
@@ -764,6 +782,9 @@ class Handler(BaseHTTPRequestHandler):
             m = TOPIC_RE.match(path)
             if m and m.group(2) == "delete":
                 return self._json(200, self._delete_topic(m.group(1)))
+            m = CATEGORY_RE.match(path)
+            if m:
+                return self._json(200, self._delete_category(m.group(1)))
             if path == "/api/references":
                 url = str(body.get("url") or "").strip()
                 ref = refs_mod.resolve_reference(url)
@@ -934,15 +955,19 @@ class Handler(BaseHTTPRequestHandler):
             item["resourceInfo"] = [{"id": rid, "name": res_by_id[rid]["name"], "how": res_by_id[rid].get("how") or []}
                                     for rid in (t.get("resources") or []) if rid in res_by_id]
             out_topics.append(item)
+        unused = [t for t in out_topics if not t.get("used")]
+        light_unused = sum(1 for t in unused if policy.is_light_topic(t))
         return {
             "topics": out_topics,
             "categories": cfg.get("categories") or [],
             "categoryLabels": cfg.get("categoryLabels") or {},
+            "lightCategories": policy.light_categories(cfg),
             "resources": [{"id": r["id"], "name": r["name"], "how": r.get("how") or [], "url": r.get("url", ""),
                            "tags": r.get("tags") or []} for r in pipeline.load_resources()],
             "references": (cfg.get("channel") or {}).get("referenceChannels") or [],
             "ai": llm.status(cfg),
-            "stats": {"total": len(out_topics), "unused": sum(1 for t in out_topics if not t.get("used"))},
+            "stats": {"total": len(out_topics), "unused": len(unused),
+                      "lightUnused": light_unused, "meaningfulUnused": len(unused) - light_unused},
         }
 
     def _project_payload(self, pid, extra=None):
@@ -1053,6 +1078,26 @@ class Handler(BaseHTTPRequestHandler):
             doc["topics"] = keep
             storage.save_json(TOPICS_PATH, doc)
         return {"deleted": tid, "topics": self._topics_payload()}
+
+    def _delete_category(self, cid):
+        """Remove a category from the config and its ideas from the queue. Projects are kept."""
+        with LOCK:
+            cfg = pipeline.load_config()
+            cats = list(cfg.get("categories") or [])
+            if cid not in cats:
+                raise ApiError("Category not found.", 404)
+            if len(cats) <= 1:
+                raise ApiError("Keep at least one category.")
+            cfg["categories"] = [c for c in cats if c != cid]
+            labels = dict(cfg.get("categoryLabels") or {})
+            labels.pop(cid, None)
+            cfg["categoryLabels"] = labels
+            pipeline.save_config(cfg)
+            doc = pipeline.load_topics()
+            topics = doc.get("topics") or []
+            doc["topics"] = [t for t in topics if t.get("category") != cid]
+            storage.save_json(TOPICS_PATH, doc)
+        return {"deleted": cid, "topics": self._topics_payload()}
 
 
 def main(argv=None):

@@ -434,7 +434,8 @@
     "mind",
     "rebuild",
     "community",
-    "humor"
+    "humor",
+    "uplift"
   ],
   "categoryLabels": {
     "money": "Money and daily survival",
@@ -442,7 +443,8 @@
     "mind": "Mental health and hard days",
     "rebuild": "Rebuilding after a setback",
     "community": "Community, kindness and giving",
-    "humor": "Inspirational humor"
+    "humor": "Humor and playful shorts",
+    "uplift": "Uplifting and everyday stories"
   },
   "voice": {
     "name": "en-US-AvaMultilingualNeural",

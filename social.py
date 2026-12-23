@@ -112,6 +112,8 @@ def _how_short(topic, resources):
 
 def _hashtags(topic):
     cat = re.sub(r"[^a-z0-9]", "", str((topic or {}).get("category") or "help").lower()) or "help"
+    if validate.is_light_topic(topic):
+        return "#IllinoisHelpNetwork #shorts #fun #" + cat
     return "#IllinoisHelpNetwork #help #hope #" + cat
 
 
@@ -148,6 +150,9 @@ def template_posts(cfg, script, topic, resources):
     tags = _hashtags(topic)
     disclosure = prompts.AI_DISCLOSURE
     disclaimer = prompts.DISCLAIMER
+    light = validate.is_light_topic(topic)
+    lead = "A lighthearted short from %s. Made to give you a small laugh or a warm moment." % channel if light else (
+        "If this helps you or someone you know, share it. Small, practical steps from %s." % channel)
 
     posts = {}
 
@@ -160,7 +165,7 @@ def template_posts(cfg, script, topic, resources):
 
     posts["facebook"] = "\n\n".join(x for x in [
         title, body3,
-        "If this helps you or someone you know, share it. Small, practical steps from %s." % channel,
+        lead,
         "Where to get help:\n" + hows_text if hows_text else "",
         disclosure + "\n" + disclaimer,
         tags,
@@ -176,7 +181,7 @@ def template_posts(cfg, script, topic, resources):
 
     posts["linkedin"] = "\n\n".join(x for x in [
         title, body3,
-        "Practical steps from %s. %s" % (channel, disclaimer),
+        ("A lighthearted short from %s. %s" if light else "Practical steps from %s. %s") % (channel, disclaimer),
         "Where to get help:\n" + hows_text if hows_text else "",
         disclosure + "\n" + tags,
     ] if x)
