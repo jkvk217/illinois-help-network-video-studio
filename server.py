@@ -10,14 +10,20 @@ only on a network you trust).
 """
 
 import argparse
+import hmac
+import html
 import io
 import json
 import mimetypes
 import os
 import re
+import secrets
 import sys
+import threading
+import time
 import traceback
 import urllib.parse
+from http.cookies import SimpleCookie
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import ideas as ideas_mod
@@ -34,6 +40,17 @@ from storage import BASE, LOCK, TOPICS_PATH, now_iso, slugify
 DASH = os.path.join(BASE, "dashboard")
 MAX_BODY = 1_500_000
 MAX_UPLOAD = 250_000_000
+
+# Login. Set STUDIO_PASSWORD on a hosted server. Local use without it stays as before.
+AUTH_PASSWORD = os.environ.get("STUDIO_PASSWORD", "")
+SESSION_COOKIE = "ihn_studio_session"
+SESSION_TTL = 30 * 24 * 3600
+SESSIONS = {}
+SESSION_LOCK = threading.Lock()
+LOGIN_FAILS = {}
+LOGIN_LOCK = threading.Lock()
+LOGIN_MAX_FAILS = 8
+LOGIN_LOCK_SECONDS = 300
 PRESENTER_EXTS = {
     "photo": (".jpg", ".jpeg", ".png", ".webp"),
     "clip": (".mp4", ".mov", ".m4v", ".webm"),
@@ -85,6 +102,104 @@ class ApiError(Exception):
     def __init__(self, message, status=400):
         super().__init__(message)
         self.status = status
+
+
+def _is_loopback(host):
+    return host in ("127.0.0.1", "localhost", "::1")
+
+
+def _request_is_https(handler):
+    proto = handler.headers.get("X-Forwarded-Proto", "").split(",")[0].strip().lower()
+    return proto == "https"
+
+
+def _session_token(handler):
+    raw = handler.headers.get("Cookie", "")
+    if not raw:
+        return ""
+    try:
+        cookies = SimpleCookie(raw)
+        morsel = cookies.get(SESSION_COOKIE)
+        return morsel.value if morsel else ""
+    except Exception:  # noqa: BLE001
+        return ""
+
+
+def _session_ok(handler):
+    if not AUTH_PASSWORD:
+        return True
+    token = _session_token(handler)
+    if not token:
+        return False
+    now = time.time()
+    with SESSION_LOCK:
+        exp = SESSIONS.get(token)
+        if not exp:
+            return False
+        if exp < now:
+            SESSIONS.pop(token, None)
+            return False
+    return True
+
+
+def _new_session():
+    token = secrets.token_urlsafe(32)
+    now = time.time()
+    with SESSION_LOCK:
+        for key, exp in list(SESSIONS.items()):
+            if exp < now:
+                SESSIONS.pop(key, None)
+        SESSIONS[token] = now + SESSION_TTL
+    return token
+
+
+def _client_ip(handler):
+    fwd = handler.headers.get("X-Forwarded-For", "")
+    if fwd:
+        return fwd.split(",")[0].strip()
+    return handler.client_address[0] if handler.client_address else ""
+
+
+def _login_page(error=""):
+    err = '<p class="err">%s</p>' % html.escape(error) if error else ""
+    return """<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#14503C">
+<title>Illinois Help Network · Studio login</title>
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; min-height: 100vh; display: grid; place-items: center; background: #FAF7F0;
+         color: #0B1E19; font: 16px/1.5 system-ui, -apple-system, Segoe UI, sans-serif; padding: 24px; }
+  main { width: 100%; max-width: 380px; background: #fff; border: 1px solid #e6e1d5;
+         border-radius: 14px; padding: 28px; box-shadow: 0 10px 30px rgba(11, 30, 25, 0.08); }
+  h1 { margin: 0 0 4px; font-size: 22px; color: #14503C; }
+  p { margin: 0 0 16px; color: #47554f; }
+  label { display: block; font-weight: 600; margin-bottom: 6px; }
+  input { width: 100%; padding: 11px 12px; border: 1px solid #b8c2bc; border-radius: 8px; font-size: 16px; }
+  button { width: 100%; margin-top: 14px; padding: 11px 12px; border: 0; border-radius: 8px;
+           background: #14503C; color: #fff; font-size: 16px; font-weight: 600; cursor: pointer; }
+  .err { background: #fdecea; color: #8a1c1c; border-radius: 8px; padding: 9px 11px; }
+  small { display: block; margin-top: 16px; color: #6b7772; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Illinois Help Network</h1>
+  <p>Video studio. This studio is private. Enter the password to continue.</p>
+  __LOGIN_ERROR__
+  <form method="post" action="/login">
+    <label for="password">Studio password</label>
+    <input id="password" name="password" type="password" autocomplete="current-password" autofocus required>
+    <button type="submit">Sign in</button>
+  </form>
+  <small>The session lasts 30 days on this browser.</small>
+</main>
+</body>
+</html>
+""".replace("__LOGIN_ERROR__", err)
 
 
 def _num(value, name, lo, hi, cast=float):
@@ -310,6 +425,8 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Content-Length", str(len(body)))
         self.send_header("Cache-Control", "no-store")
         self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("X-Frame-Options", "DENY")
+        self.send_header("Referrer-Policy", "same-origin")
         for k, v in (extra or {}).items():
             self.send_header(k, v)
         self.end_headers()
@@ -318,6 +435,76 @@ class Handler(BaseHTTPRequestHandler):
                 self.wfile.write(body)
             except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError, OSError):
                 pass
+
+    def _redirect(self, status, location, extra=None):
+        self.send_response(status)
+        self.send_header("Location", location)
+        self.send_header("Content-Length", "0")
+        self.send_header("Cache-Control", "no-store")
+        for k, v in (extra or {}).items():
+            self.send_header(k, v)
+        self.end_headers()
+
+    def _session_cookie(self, token="", clear=False):
+        parts = ["%s=%s" % (SESSION_COOKIE, token), "Path=/", "HttpOnly", "SameSite=Lax"]
+        parts.append("Max-Age=0" if clear else "Max-Age=%d" % SESSION_TTL)
+        if _request_is_https(self):
+            parts.append("Secure")
+        return "; ".join(parts)
+
+    def _login_get(self):
+        if not AUTH_PASSWORD or _session_ok(self):
+            return self._redirect(303, "/")
+        return self._send(200, _login_page(), "text/html; charset=utf-8")
+
+    def _login_post(self):
+        if not _session_ok(self):
+            try:
+                length = int(self.headers.get("Content-Length") or 0)
+            except ValueError:
+                length = 0
+            if length > 8192:
+                self.close_connection = True
+                return self._json(413, {"error": "Request is too large."})
+            raw = self.rfile.read(length) if length > 0 else b""
+            ctype = (self.headers.get("Content-Type") or "").split(";")[0].strip().lower()
+            provided = ""
+            try:
+                if ctype == "application/json":
+                    provided = str((json.loads(raw.decode("utf-8")) or {}).get("password") or "")
+                else:
+                    form = urllib.parse.parse_qs(raw.decode("utf-8"), keep_blank_values=True)
+                    provided = str((form.get("password") or [""])[0])
+            except (ValueError, UnicodeDecodeError, AttributeError):
+                return self._send(400, _login_page("The sign-in form could not be read."), "text/html; charset=utf-8")
+            ip = _client_ip(self)
+            now = time.time()
+            with LOGIN_LOCK:
+                entry = LOGIN_FAILS.get(ip)
+                if entry and entry[1] > now:
+                    return self._send(429, _login_page("Too many tries. Wait 5 minutes and try again."), "text/html; charset=utf-8")
+            if provided and hmac.compare_digest(provided.encode("utf-8"), AUTH_PASSWORD.encode("utf-8")):
+                with LOGIN_LOCK:
+                    LOGIN_FAILS.pop(ip, None)
+                token = _new_session()
+                return self._redirect(303, "/", {"Set-Cookie": self._session_cookie(token)})
+            with LOGIN_LOCK:
+                entry = LOGIN_FAILS.get(ip) or [0, 0.0]
+                entry[0] += 1
+                if entry[0] >= LOGIN_MAX_FAILS:
+                    entry = [0, now + LOGIN_LOCK_SECONDS]
+                LOGIN_FAILS[ip] = entry
+            time.sleep(0.3)
+            return self._send(401, _login_page("Wrong password. Try again."), "text/html; charset=utf-8")
+        self.close_connection = True
+        return self._redirect(303, "/")
+
+    def _logout(self):
+        token = _session_token(self)
+        if token:
+            with SESSION_LOCK:
+                SESSIONS.pop(token, None)
+        return self._redirect(303, "/login" if AUTH_PASSWORD else "/", {"Set-Cookie": self._session_cookie("", clear=True)})
 
     def _json(self, status, obj):
         self._send(status, json.dumps(obj, ensure_ascii=False), "application/json; charset=utf-8")
@@ -417,6 +604,14 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         parsed = urllib.parse.urlparse(self.path)
         path = parsed.path
+        if path == "/login":
+            return self._login_get()
+        if path == "/logout":
+            return self._logout()
+        if AUTH_PASSWORD and not _session_ok(self):
+            if path.startswith("/api/") or path.startswith("/media/"):
+                return self._json(401, {"error": "Login required."})
+            return self._redirect(303, "/login")
         try:
             if path in ("/", "/index.html"):
                 return self._file(os.path.join(DASH, "index.html"))
@@ -505,6 +700,9 @@ class Handler(BaseHTTPRequestHandler):
     def do_PUT(self):
         parsed = urllib.parse.urlparse(self.path)
         path = parsed.path
+        if AUTH_PASSWORD and not _session_ok(self):
+            self.close_connection = True
+            return self._json(401, {"error": "Login required."})
         try:
             m = PROJECT_PATH_RE.match(path)
             if m and m.group(2) == "script":
@@ -527,6 +725,13 @@ class Handler(BaseHTTPRequestHandler):
     def do_POST(self):
         parsed = urllib.parse.urlparse(self.path)
         path = parsed.path
+        if path == "/login":
+            return self._login_post()
+        if path == "/logout":
+            return self._logout()
+        if AUTH_PASSWORD and not _session_ok(self):
+            self.close_connection = True
+            return self._json(401, {"error": "Login required."})
         try:
             if path == "/api/presenter/upload":
                 return self._json(200, self._presenter_upload(parsed.query))
@@ -855,9 +1060,16 @@ def main(argv=None):
     pipeline.clear_connection_upload_errors()
     srv = cfg.get("server") or {}
     ap = argparse.ArgumentParser(description="Illinois Help Network video studio dashboard")
-    ap.add_argument("--host", default=os.environ.get("CARES_HOST") or srv.get("host") or "127.0.0.1")
-    ap.add_argument("--port", type=int, default=int(os.environ.get("CARES_PORT") or srv.get("port") or 8765))
+    default_host = (os.environ.get("STUDIO_HOST") or os.environ.get("CARES_HOST")
+                    or ("0.0.0.0" if os.environ.get("PORT") else None)
+                    or srv.get("host") or "127.0.0.1")
+    default_port = int(os.environ.get("PORT") or os.environ.get("CARES_PORT") or srv.get("port") or 8765)
+    ap.add_argument("--host", default=default_host)
+    ap.add_argument("--port", type=int, default=default_port)
     args = ap.parse_args(argv)
+    if not _is_loopback(args.host) and not AUTH_PASSWORD:
+        print("Refusing to listen on %s without a login. Set STUDIO_PASSWORD first." % args.host, file=sys.stderr, flush=True)
+        return 1
     try:
         sys.stdout.reconfigure(encoding="utf-8", errors="replace")
     except Exception:  # noqa: BLE001
@@ -865,14 +1077,15 @@ def main(argv=None):
     httpd = ThreadingHTTPServer((args.host, args.port), Handler)
     httpd.daemon_threads = True
     print("Illinois Help Network video studio is running at http://%s:%d" % (args.host, args.port), flush=True)
-    print("Press Ctrl+C to stop.", flush=True)
+    print("Password login is on." if AUTH_PASSWORD else "Local mode: no login. Press Ctrl+C to stop.", flush=True)
     try:
         httpd.serve_forever()
     except KeyboardInterrupt:
         print("\nStopped.")
     finally:
         httpd.server_close()
+    return 0
 
 
 if __name__ == "__main__":
-    main()
+    sys.exit(main() or 0)

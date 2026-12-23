@@ -25,10 +25,10 @@ import os
 import re
 
 from script_writer import ensure_site_link
-from storage import BASE, now_iso
+from storage import BASE, DATA, now_iso
 
 SCOPES = ["https://www.googleapis.com/auth/youtube.upload"]
-TOKEN_PATH = os.path.join(BASE, "token.json")
+TOKEN_PATH = os.path.join(DATA, "token.json")
 KEYS = os.path.join(os.path.dirname(BASE), "keys")
 
 
@@ -36,11 +36,28 @@ class UploadError(RuntimeError):
     pass
 
 
+def _env_json_file(env_name, path):
+    """On a hosted server, create a secret file from an env var when it is missing."""
+    if not os.path.isfile(path):
+        raw = os.environ.get(env_name, "").strip()
+        if raw:
+            try:
+                os.makedirs(os.path.dirname(path), exist_ok=True)
+                with open(path, "w", encoding="utf-8") as fh:
+                    fh.write(raw)
+            except OSError:
+                return ""
+    return path if os.path.isfile(path) else ""
+
+
 def find_secret_file():
-    """OAuth client JSON. The same file location as the CLI (keys/youtube-client.json) is checked first."""
+    """OAuth client JSON. A mounted file or YOUTUBE_CLIENT_SECRET_JSON wins, then keys/youtube-client.json."""
     env = os.environ.get("YOUTUBE_CLIENT_SECRET_FILE", "").strip()
     if env and os.path.isfile(env):
         return env
+    data_secret = _env_json_file("YOUTUBE_CLIENT_SECRET_JSON", os.path.join(DATA, "youtube-client.json"))
+    if data_secret:
+        return data_secret
     for path in (os.path.join(KEYS, "youtube-client.json"), os.path.join(BASE, "client_secret.json")):
         if os.path.isfile(path):
             return path
@@ -49,7 +66,8 @@ def find_secret_file():
 
 
 def find_token_file():
-    """Existing token from either the dashboard or the CLI sign-in."""
+    """Existing token from the dashboard, the CLI sign-in, or YOUTUBE_TOKEN_JSON on a server."""
+    _env_json_file("YOUTUBE_TOKEN_JSON", TOKEN_PATH)
     for path in (TOKEN_PATH, os.path.join(KEYS, "youtube-token.json")):
         if os.path.isfile(path):
             return path

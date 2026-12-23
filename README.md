@@ -88,9 +88,16 @@ cd youtube
 .venv\Scripts\python.exe server.py
 ```
 
-Then open <http://127.0.0.1:8765>. To open it from a phone on the same Wi-Fi,
-run `server.py --host 0.0.0.0` and open `http://<this PC's IP>:8765` (there is
-no login, so only do this on a network you trust).
+Then open <http://127.0.0.1:8765>. Local use needs no login. To open it from a
+phone on the same Wi-Fi, set `STUDIO_PASSWORD` first, then run
+`server.py --host 0.0.0.0`. The server refuses a public address without a
+password.
+
+**Online (owner login):** the studio can run as a private web app on Render with
+Docker, one login password, and a 1 GB disk. Set `STUDIO_PASSWORD` to turn on the
+login (`/login`, `/logout`). Set `STUDIO_DATA_DIR` to keep projects and data on
+the disk. Set `YOUTUBE_TOKEN_JSON` for uploads. See
+[`notes/render-deploy.md`](notes/render-deploy.md).
 
 Views:
 

@@ -1,0 +1,14 @@
+.git/
+.github/
+.venv/
+bin/
+projects/
+cache/
+presenter/
+watermarks/
+token.json
+client_secret*.json
+youtube-client.json
+__pycache__/
+*.pyc
+*.tmp

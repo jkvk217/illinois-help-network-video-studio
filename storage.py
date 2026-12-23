@@ -3,21 +3,42 @@
 import json
 import os
 import re
+import shutil
 import threading
 from datetime import datetime, timezone
 
 BASE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(BASE)
-PROJECTS = os.path.join(BASE, "projects")
-CACHE = os.path.join(BASE, "cache")
-MUSIC = os.path.join(BASE, "music")
-PRESENTER = os.path.join(BASE, "presenter")
-WATERMARKS = os.path.join(BASE, "watermarks")
-WATERMARK_SHAPES = ("original", "square", "circle")
 
-CONFIG_PATH = os.path.join(BASE, "config.json")
-TOPICS_PATH = os.path.join(BASE, "topics.json")
-STATE_PATH = os.path.join(BASE, "state.json")
+# Local use keeps data next to the code. On a hosted server, set
+# STUDIO_DATA_DIR to a persistent disk folder (for example /var/data).
+_DATA_ENV = os.environ.get("STUDIO_DATA_DIR", "").strip()
+DATA = os.path.abspath(_DATA_ENV) if _DATA_ENV else BASE
+if DATA != BASE:
+    os.makedirs(DATA, exist_ok=True)
+
+
+def _seed(name, rel):
+    """Copy a starting file from the code folder into the data folder once."""
+    dst = os.path.join(DATA, name)
+    src = os.path.join(BASE, rel)
+    if DATA != BASE and not os.path.exists(dst) and os.path.isfile(src):
+        shutil.copy2(src, dst)
+    return dst
+
+
+PROJECTS = os.path.join(DATA, "projects")
+CACHE = os.path.join(DATA, "cache")
+MUSIC = os.path.join(DATA, "music")
+PRESENTER = os.path.join(DATA, "presenter")
+WATERMARKS = os.path.join(DATA, "watermarks")
+WATERMARK_SHAPES = ("original", "square", "circle")
+if DATA != BASE and not os.path.isdir(MUSIC) and os.path.isdir(os.path.join(BASE, "music")):
+    shutil.copytree(os.path.join(BASE, "music"), MUSIC)
+
+CONFIG_PATH = _seed("config.json", "config.json")
+TOPICS_PATH = _seed("topics.json", "topics.json")
+STATE_PATH = _seed("state.json", "state.json")
 RESOURCES_PATH = os.path.join(BASE, "resources.json")
 
 # One lock for every read-modify-write of the shared JSON files.

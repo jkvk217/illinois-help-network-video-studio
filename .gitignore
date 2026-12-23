@@ -3,6 +3,7 @@
 bin/
 token.json
 client_secret*.json
+youtube-client.json
 __pycache__/
 *.pyc
 
