@@ -397,12 +397,9 @@ def make_outro(cfg, dst, width, height):
 
 
 def _logo_path():
-    """Path to the website logo (assets/logo.png), with the dashboard copy as a fallback."""
-    for path in (os.path.join(os.path.dirname(BASE), "assets", "logo.png"),
-                 os.path.join(BASE, "dashboard", "logo.png")):
-        if os.path.isfile(path):
-            return path
-    return ""
+    """Path to the studio's copy of the website logo."""
+    path = os.path.join(BASE, "dashboard", "logo.png")
+    return path if os.path.isfile(path) else ""
 
 
 def make_thumbnail(scene_path, title, dst, cfg):
