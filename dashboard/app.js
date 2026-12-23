@@ -389,7 +389,7 @@ function ideasTick(ov) {
 function topicCardHtml(t, labels) {
   const isLight = t.tone === 'light' && t.category !== 'mind';
   const res = (t.resourceInfo || []).map((r) => `<span class="chip" title="${esc((r.how || []).join('; '))}">${esc(r.name)}</span>`).join('');
-  const resBlock = res || (isLight ? '<span class="hint">Lighthearted story: no help lines in the video. The site link stays in the description.</span>' : '');
+  const resBlock = res || (isLight ? '<span class="hint">Lighthearted story: pure fun, no help lines in the video.</span>' : '');
   return `<article class="card topic-card ${t.used ? 'used' : ''}">
     <div class="topic-meta">
       <span class="chip cat">${esc(labels[t.category] || t.category)}</span>
@@ -438,7 +438,7 @@ function renderIdeas() {
     <div class="card stack" style="margin-bottom:16px">
       <div class="spread"><h3 style="margin:0">Idea generator</h3><span class="chip ${aiReady ? 'ok' : 'warn'}">${aiReady ? 'AI ready: ' + esc(data.ai.active) : 'Built-in ideas (no AI)'}</span></div>
       <div class="gen-panel">
-        <p class="hint" style="max-width:68ch">Leave the category blank for a balanced mix: about 60% lighthearted entertainment (humor, everyday life, uplifting stories with no help lines) and 40% meaningful help topics (with checked resources). Type a category or your own word to focus on one area instead. ${aiReady ? 'AI writes fresh ideas.' : 'No AI is set up, so the button adds ready-made ideas from the built-in list, clearly labeled "Built-in idea". A new word needs AI: add a free Gemini key or start Ollama in Settings.'}</p>
+        <p class="hint" style="max-width:68ch">Leave the category blank for a balanced mix: about 60% lighthearted entertainment (humor, everyday life, and uplifting stories; pure fun or with a funny, friendly hand-off to a real local resource) and 40% meaningful help topics (with checked resources). Type a category or your own word to focus on one area instead. ${aiReady ? 'AI writes fresh ideas.' : 'No AI is set up, so the button adds ready-made ideas from the built-in list, clearly labeled "Built-in idea". A new word needs AI: add a free Gemini key or start Ollama in Settings.'}</p>
         <div class="gen-controls">
           <label class="field"><span>Category or your own word <em>— optional</em></span>
             <input type="text" id="idea-cat" list="idea-cat-list" maxlength="40" placeholder="Leave blank for balanced mix" value="${esc(state.ideasCategory)}" autocomplete="off">
@@ -488,12 +488,12 @@ function renderIdeas() {
         <div class="form-grid">
           <label class="field full"><span>Title <em>— 6 to 75 characters, clear and honest</em></span><input type="text" id="ni-title" maxlength="75" placeholder="Example: How to ask for a payment plan without shame"></label>
           <label class="field"><span>Category</span><select id="ni-cat">${cats.map((c) => `<option value="${esc(c)}">${esc(labels[c] || c)}</option>`).join('')}</select></label>
-          <label class="field"><span>Help resources <em>— pick 1 to 5 for help topics; not needed for lighthearted stories</em></span></label>
+          <label class="field"><span>Help resources <em>— pick 1 to 5 for help topics; optional for lighthearted stories (1 or 2 for a friendly hand-off)</em></span></label>
         </div>
         <div class="res-checks" id="ni-res">${(data.resources || []).map((r) => `<label class="check"><input type="checkbox" value="${esc(r.id)}"><span>${esc(r.name)}</span></label>`).join('')}</div>
         <label class="field"><span>Talking points <em>— 3 to 5 lines, one per line, each 24 words or fewer</em></span><textarea id="ni-points" rows="4" placeholder="List what you must pay first.&#10;Call the companies you owe before the due date.&#10;Ask 211 for local help."></textarea></label>
-        <label class="check"><input type="checkbox" id="ni-tone"><span>Lighthearted story (no help lines, no resources needed). Humor and Uplift categories are lighthearted automatically. Not used for mental health ideas.</span></label>
-        <div class="row"><button class="btn primary" data-action="add-idea">Add idea to queue</button><span class="hint">Help topics need at least one resource. Lighthearted stories do not. Mental health ideas always include 988 automatically.</span></div>
+        <label class="check"><input type="checkbox" id="ni-tone"><span>Lighthearted story (funny, playful, or gently dark about everyday hassles; humor and Uplift categories are lighthearted automatically). Help lines are optional and never required to be sad. Not used for mental health ideas.</span></label>
+        <div class="row"><button class="btn primary" data-action="add-idea">Add idea to queue</button><span class="hint">Help topics need at least one resource. Lighthearted stories can use 1 or 2 resources for a funny, friendly hand-off, or none. Crisis lines are never added to light ideas. Mental health ideas always include 988 automatically.</span></div>
       </div>
     </details>
 
@@ -759,7 +759,7 @@ function workspaceHtml() {
   const toneLocked = !!pay.toneLocked || (((p.topic || {}).category || p.category) === 'mind');
   const tonePicker = toneLocked
     ? '<span class="chip" title="Mental health videos always use a calm, serious tone.">Tone: calm (mental health)</span>'
-    : `<label class="audio-tone" title="Used when the AI writes or rewrites the script. Standard writes a help topic. Lighthearted writes a funny or uplifting story with no help lines."><span>Script tone</span>
+    : `<label class="audio-tone" title="Used when the AI writes or rewrites the script. Standard writes a help topic. Lighthearted writes a funny or uplifting story; if the idea has resources, the story gives them in a casual, friendly way."><span>Script tone</span>
         <select id="script-tone" aria-label="Script tone">
           <option value="standard" ${pTone === 'standard' ? 'selected' : ''}>Standard (help topic)</option>
           <option value="light" ${pTone === 'light' ? 'selected' : ''}>Lighthearted story</option>
@@ -854,11 +854,10 @@ function workspaceHtml() {
       <div class="editor-body">
         <label class="field"><span>Title <em>— <span class="counter" id="c-title"></span></em></span>
           <input type="text" data-bind="script:title" maxlength="90" value="${esc(d.title)}"></label>
-        <label class="field"><span>Description <em>— help resources, AI disclosure, and the general-information line</em></span>
+        <label class="field"><span>Description <em>— help resources (when used) and the general-information line</em></span>
           <textarea rows="8" data-bind="script:description">${esc(d.description)}</textarea></label>
         <div class="row" style="gap:14px">
-          <span class="hint">Required lines:</span>
-          <span class="chip" id="c-ai-disc">AI disclosure</span>
+          <span class="hint">Required line:</span>
           <span class="chip" id="c-disclaimer">General information disclaimer</span>
         </div>
         <div class="form-grid">
@@ -1095,8 +1094,6 @@ function updateStudioCounters() {
   setCounter('c-tags', tags.length + ' tags (3–15, max 30 chars each)', (tags.length >= 3 && tags.length <= 15 && !longTag) ? 'ok' : 'bad');
   setCounter('c-scenes', d.scenes.length + ' of ' + minScenes + '–' + maxScenes + ' scenes', d.scenes.length >= minScenes && d.scenes.length <= maxScenes ? '' : 'bad');
   const desc = String(d.description || '').toLowerCase();
-  const aiChip = document.getElementById('c-ai-disc');
-  if (aiChip) { const ok = desc.includes('made with ai tools'); aiChip.className = 'chip ' + (ok ? 'ok' : 'bad'); aiChip.textContent = ok ? '✓ AI disclosure' : '✗ AI disclosure line missing'; }
   const dis = document.getElementById('c-disclaimer');
   if (dis) { const ok = desc.includes('not medical, legal, or financial advice'); dis.className = 'chip ' + (ok ? 'ok' : 'bad'); dis.textContent = ok ? '✓ General information disclaimer' : '✗ Disclaimer line missing'; }
   updateDirtyUi();
@@ -1346,7 +1343,7 @@ function renderSettings() {
           <h3>Channel</h3>
           <label class="field"><span>Channel name</span><input type="text" id="s-ch-name" maxlength="60" value="${esc(ch.name)}"></label>
           <label class="field"><span>Tagline</span><input type="text" id="s-ch-tagline" maxlength="120" value="${esc(ch.tagline)}"></label>
-          <label class="field"><span>Website <em>— shown on the outro card</em></span><input type="text" id="s-ch-site" maxlength="200" value="${esc(ch.siteUrl)}"></label>
+          <label class="field"><span>Website <em>— optional, shown on the outro card and not in descriptions</em></span><input type="text" id="s-ch-site" maxlength="200" value="${esc(ch.siteUrl)}"></label>
           <label class="field"><span>Channel handle <em>— optional, for your records</em></span><input type="text" id="s-ch-handle" maxlength="80" placeholder="@yourchannel" value="${esc(ch.handle)}"></label>
         </div>
 
@@ -1455,7 +1452,7 @@ function renderSettings() {
             <label class="field"><span>YouTube category id <em>— 22 is People and Blogs</em></span><input type="text" id="s-up-cat" maxlength="4" value="${esc(up.categoryId || '22')}"></label>
             <label class="field"><span>Default tags <em>— comma separated</em></span><input type="text" id="s-up-tags" value="${esc((up.defaultTags || []).join(', '))}"></label>
           </div>
-          <p class="hint">Titles must be 90 characters or fewer and descriptions must include the website link, the AI disclosure line, and the general-information line. Content checks enforce these before rendering, and the upload step adds the website link if it is missing.</p>
+          <p class="hint">Titles must be 90 characters or fewer and descriptions must include the general-information line. Content checks enforce this before rendering. Descriptions do not include a website link or an AI disclosure line. The upload still marks the video as made with AI in YouTube's own metadata.</p>
         </div>
         </div>
 
@@ -2151,7 +2148,7 @@ function bindEvents() {
         const pay = await api('/api/projects/' + encodeURIComponent(p.id) + '/tone', { method: 'POST', body: { tone: el.value } });
         state.projectPayload = pay; state.project = pay.project;
         state.studioSig = sigOf(pay.project);
-        toast(el.value === 'light' ? 'Script tone saved: lighthearted story. Click Regenerate with AI to rewrite it with no help lines.' : 'Script tone saved: standard help topic. Click Regenerate with AI to rewrite the script.');
+        toast(el.value === 'light' ? 'Script tone saved: lighthearted story. Click Regenerate with AI to rewrite it in the lighthearted tone.' : 'Script tone saved: standard help topic. Click Regenerate with AI to rewrite the script.');
         refreshOverview();
       } catch (err) { toast(err.message, true); renderStudio(); }
       return;

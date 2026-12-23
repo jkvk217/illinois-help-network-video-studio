@@ -348,14 +348,15 @@ def _clean_custom_topic(cfg, custom):
     light = category != "mind" and (category in policy.LIGHT_CATEGORIES
                                     or str(custom.get("tone") or "").strip().lower() == "light")
     if light:
-        rids = []
+        rids = [rid for rid in rids if policy.is_light_resource(by_id[rid])][:2]
     else:
         if not rids:
             raise PipelineError("Choose at least one help resource.")
         if category == "mind" and "988" not in rids:
             rids.insert(0, "988")
     topic = {"id": "custom-" + slugify(title), "category": category, "title": title,
-             "points": points, "resources": rids[:5], "createdBy": "owner", "createdAt": now_iso()}
+             "points": points, "resources": rids[:5] if not light else rids[:2],
+             "createdBy": "owner", "createdAt": now_iso()}
     if light:
         topic["tone"] = "light"
     return topic
@@ -917,7 +918,10 @@ def job_script(job, project_id):
     save_project(p)
     _job_set(job, stage="script", percent=20, message="Asking the AI writer for a draft")
     if project_tone(p) == "light":
-        _proj_log(p, "Script tone: lighthearted story (no help resources in the narration).")
+        if p["topic"].get("resources"):
+            _proj_log(p, "Script tone: lighthearted story with a friendly local resource.")
+        else:
+            _proj_log(p, "Script tone: lighthearted story (no help resources in the narration).")
     script, meta = script_writer.write_script(cfg, tone_topic(p), ideas_mod.resources_for(p["topic"]), log=log)
     p = load_project(project_id)
     out = p.get("output")

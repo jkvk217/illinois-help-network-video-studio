@@ -137,7 +137,8 @@ project pushed to GitHub. This studio has its own repo:
 - First-person fake-experience lines ("I was homeless", "my story") fail the script: the AI
   must never pose as a real witness.
 - Every description must include the line "This video is general information, not medical,
-  legal, or financial advice." and the AI disclosure "Narration and visuals were made with AI tools."
+  legal, or financial advice." Descriptions do not include a website link or an AI disclosure line;
+  the upload still sets YouTube's made-with-AI metadata flag (`containsSyntheticMedia: true`).
 - Mental health topics must say "988" in the spoken narration.
 - A project cannot be uploaded until the owner approves it.
 

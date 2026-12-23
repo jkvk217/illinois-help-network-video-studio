@@ -5,10 +5,11 @@ reply is unusable), it adds ready-made ideas from a built-in list for the
 chosen category. Template ideas are marked createdBy: "template".
 
 Content mix (see content_policy.py): about 60% of ideas are lighthearted
-entertainment with tone "light" and no help resources; about 40% are meaningful
-help topics with checked resource ids. Generate with no category to get the
-balanced mix. Light ideas are checked so hotlines and resource referrals stay
-out of the story. Mental health ideas always stay serious and include 988.
+entertainment with tone "light"; about 40% are meaningful help topics with
+checked resource ids. Generate with no category to get the balanced mix. Light
+ideas can stay pure fun or carry 1 or 2 local resources for a funny, friendly
+hand-off; crisis lines never go on a light idea. Mental health ideas always
+stay serious and include 988.
 """
 
 import re
@@ -20,9 +21,10 @@ import storage
 from storage import LOCK, RESOURCES_PATH, TOPICS_PATH, now_iso, slugify
 
 
-# Built-in ideas used when AI is not available. Each meaningful idea lists only
-# checked resource ids and points of 24 words or fewer. Light ideas (categories
-# "humor" and "uplift") have no help resources: they are pure entertainment.
+# Built-in ideas used when AI is not available. Each idea lists only checked
+# resource ids and points of 24 words or fewer. Light ideas (categories "humor"
+# and "uplift") may stay pure fun or carry a local resource for a friendly,
+# funny hand-off. Crisis lines never go on a light idea.
 TEMPLATE_IDEAS = {
     "money": [
         {
@@ -189,7 +191,7 @@ TEMPLATE_IDEAS = {
                 "Ask a community center about classes in trades, cooking, or computers.",
                 "Call 211 to ask about job training programs near you.",
             ],
-            "resources": ["211", "findhelp", "site"],
+            "resources": ["211", "findhelp"],
         },
         {
             "title": "Interview outfit on a small budget",
@@ -199,7 +201,7 @@ TEMPLATE_IDEAS = {
                 "Pick one clean, simple outfit that fits. Neat beats fancy.",
                 "Call 211 to ask about local programs that help with work clothes.",
             ],
-            "resources": ["211", "findhelp", "site"],
+            "resources": ["211", "findhelp"],
         },
         {
             "title": "When a job application asks about a criminal record",
@@ -209,7 +211,7 @@ TEMPLATE_IDEAS = {
                 "Ask about employers that hire people with records. Call 211 for local job programs.",
                 "When you can, bring up the record after they meet you.",
             ],
-            "resources": ["211", "findhelp", "site"],
+            "resources": ["211", "findhelp"],
         },
         {
             "title": "How to ask a former boss for a reference",
@@ -219,7 +221,7 @@ TEMPLATE_IDEAS = {
                 "Share the job description so they know what to highlight.",
                 "Give them plenty of time, and thank them afterward.",
             ],
-            "resources": ["211", "findhelp", "site"],
+            "resources": ["211", "findhelp"],
         },
         {
             "title": "Starting work again after time away",
@@ -229,7 +231,7 @@ TEMPLATE_IDEAS = {
                 "Ask about help with bus fare or work clothes. Call 211 to learn what is local.",
                 "Tell your new boss early if you need a fixed schedule.",
             ],
-            "resources": ["211", "findhelp", "site"],
+            "resources": ["211", "findhelp"],
         },
     ],
     "community": [
@@ -241,7 +243,7 @@ TEMPLATE_IDEAS = {
                 "Listen more than you talk. You do not need to fix it.",
                 "If you are worried about their safety, help them call or text 988.",
             ],
-            "resources": ["988", "211", "site"],
+            "resources": ["988", "211"],
         },
         {
             "title": "Start a small food drive at your church or work",
@@ -251,7 +253,7 @@ TEMPLATE_IDEAS = {
                 "Put a box where people can see it and add a short note that explains it.",
                 "Deliver the box and thank everyone who helped.",
             ],
-            "resources": ["feedingamerica", "site", "211"],
+            "resources": ["feedingamerica", "211"],
         },
         {
             "title": "Volunteer at a food pantry: what to expect",
@@ -261,7 +263,7 @@ TEMPLATE_IDEAS = {
                 "Treat every guest with respect and keep their information private.",
                 "Call a local pantry or visit feedingamerica.org to find one near you.",
             ],
-            "resources": ["feedingamerica", "site", "211"],
+            "resources": ["feedingamerica", "211"],
         },
         {
             "title": "You have one free evening. Here is how to help",
@@ -271,7 +273,7 @@ TEMPLATE_IDEAS = {
                 "Bring a friend. Two people can do twice as much.",
                 "Call 211 to find community programs that need helpers.",
             ],
-            "resources": ["211", "site", "findhelp"],
+            "resources": ["211", "findhelp"],
         },
         {
             "title": "How to give things you no longer need",
@@ -281,7 +283,7 @@ TEMPLATE_IDEAS = {
                 "Pair socks and check zippers so the donation is ready to use.",
                 "Give at a time they are open so it does not sit outside.",
             ],
-            "resources": ["211", "site", "findhelp"],
+            "resources": ["211", "findhelp"],
         },
     ],
     "humor": [
@@ -351,6 +353,39 @@ TEMPLATE_IDEAS = {
             ],
             "resources": [],
         },
+        {
+            "title": "The bill that arrived dressed like a horror movie",
+            "tone": "light",
+            "points": [
+                "It arrives in the mailbox with a red stamp and a creepy soundtrack only you can hear.",
+                "You open the envelope slowly, like it might jump out and demand a sequel.",
+                "It is just a normal bill. Rude, dramatic, and somehow still not haunted.",
+                "You laugh at the envelope, pay what you can, and refuse to let paper win.",
+            ],
+            "resources": ["211", "benefits"],
+        },
+        {
+            "title": "Your grocery receipt has entered its scroll era",
+            "tone": "light",
+            "points": [
+                "You buy milk, bread, and one sad lemon, and the register prints a receipt.",
+                "The receipt keeps coming, unfolding past your elbow like an ancient map.",
+                "It lists your snacks, your regrets, and one mystery fee simply called misc.",
+                "You fold it into a paper crown and wear it out of the store like royalty.",
+            ],
+            "resources": ["feedingamerica", "211"],
+        },
+        {
+            "title": "The landlord special: one coat of paint on everything",
+            "tone": "light",
+            "points": [
+                "The kitchen light switch is painted shut, and so is the light switch next to it.",
+                "The window now opens only in spirit. The doorknob has a fresh coat of beige.",
+                "You hang a sign on the wall that says: this wall is 40 percent paint.",
+                "You start a photo album titled Landlord Masterpieces, and it is already full.",
+            ],
+            "resources": ["211", "hud"],
+        },
     ],
     "uplift": [
         {
@@ -418,6 +453,17 @@ TEMPLATE_IDEAS = {
                 "The afternoon feels lighter. Nobody mentions it. Everyone notices.",
             ],
             "resources": [],
+        },
+        {
+            "title": "The community fridge got a bow and a joke contest",
+            "tone": "light",
+            "points": [
+                "Someone ties a bright bow to the community fridge and tapes a blank note to the door.",
+                "By noon the note says: take what you need, leave a joke.",
+                "A neighbor adds apples. A kid adds three knock-knock jokes and a bag of oranges.",
+                "By dinner, the fridge is full, the jokes are terrible, and the block is smiling.",
+            ],
+            "resources": ["211", "feedingamerica"],
         },
     ],
 }
@@ -519,8 +565,13 @@ def generate_ideas(cfg, category, count, log=print):
         rids = []
         if kind == "light":
             if _light_idea_bad(title, points):
-                skipped.append(title + " (mentions help resources, not a light story)")
+                skipped.append(title + " (mentions help resources in the title or points, not a light story)")
                 continue
+            for rid in item.get("resources") or []:
+                rid = str(rid).strip()
+                if rid in res_by_id and rid not in rids and policy.is_light_resource(res_by_id[rid]):
+                    rids.append(rid)
+            rids = rids[:2]
         else:
             for rid in item.get("resources") or []:
                 rid = str(rid).strip()
@@ -542,7 +593,7 @@ def generate_ideas(cfg, category, count, log=print):
             "category": category,
             "title": title,
             "points": points,
-            "resources": [] if kind == "light" else rids[:4],
+            "resources": rids[:2] if kind == "light" else rids[:4],
             "createdBy": "ai",
             "createdAt": now_iso(),
         }
@@ -565,7 +616,7 @@ def generate_ideas(cfg, category, count, log=print):
                 continue
             rids = [rid for rid in (item.get("resources") or []) if rid in res_by_id]
             if kind == "light":
-                rids = []
+                rids = [rid for rid in rids if policy.is_light_resource(res_by_id[rid])][:2]
             else:
                 if category == "mind" and "988" not in rids:
                     rids.insert(0, "988")
@@ -578,7 +629,7 @@ def generate_ideas(cfg, category, count, log=print):
                 tid = "%s-%d" % (base, n)
                 n += 1
             topic = {"id": tid, "category": category, "title": title, "points": points,
-                     "resources": [] if kind == "light" else rids[:4],
+                     "resources": rids[:2] if kind == "light" else rids[:4],
                      "createdBy": "template", "createdAt": now_iso()}
             if kind == "light":
                 topic["tone"] = "light"

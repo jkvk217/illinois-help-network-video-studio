@@ -406,14 +406,14 @@ def _clean_new_topic(payload):
     light = category != "mind" and (category in policy.LIGHT_CATEGORIES
                                     or str(payload.get("tone") or "").strip().lower() == "light")
     if light:
-        rids = []
+        rids = [rid for rid in rids if policy.is_light_resource(by_id[rid])][:2]
     else:
         if not rids:
-            raise ApiError("Choose at least one help resource. Lighthearted stories do not need resources.")
+            raise ApiError("Choose at least one help resource. Lighthearted stories can use a resource too, or none.")
         if category == "mind" and "988" not in rids:
             rids.insert(0, "988")
     topic = {"id": "own-" + slugify(title), "category": category, "title": title, "points": points,
-             "resources": rids[:5], "createdBy": "owner", "createdAt": now_iso()}
+             "resources": rids[:5] if not light else rids[:2], "createdBy": "owner", "createdAt": now_iso()}
     if light:
         topic["tone"] = "light"
     return topic

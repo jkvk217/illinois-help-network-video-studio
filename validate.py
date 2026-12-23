@@ -10,8 +10,13 @@ import content_policy as policy
 
 DISCLAIMER = "This video is general information, not medical, legal, or financial advice."
 DISCLAIMER_TAIL = "not medical, legal, or financial advice"
-AI_DISCLOSURE = "Narration and visuals were made with AI tools."
-AI_DISCLOSURE_TAIL = "made with ai tools"
+
+# Words that never belong in the spoken words of a light story, even when the
+# story carries a local help resource.
+LIGHT_SPOKEN_NEVER = (
+    "988", "suicide", "kill myself", "self-harm", "self harm", "crisis line",
+    "hotline", "helpline", "where to get help", "text home to",
+)
 
 # AI must never present invented stories as the narrator's own real experience.
 FAKE_EXPERIENCE_PHRASES = [
@@ -149,11 +154,8 @@ def validate_script(script, topic, resources, cfg):
         errs.append("description is too short")
     if DISCLAIMER_TAIL not in desc.lower():
         errs.append(f'description must include the line: "{DISCLAIMER}"')
-    if AI_DISCLOSURE_TAIL not in desc.lower():
-        errs.append('description must include the AI disclosure line: "Narration and visuals were made with AI tools."')
-    err = _site_link_error(desc, cfg)
-    if err:
-        errs.append(err)
+    if is_light_topic(topic) and "988" in desc.lower():
+        errs.append("lighthearted topic: keep 988 and crisis lines out of the description")
 
     tags = script.get("tags")
     if not isinstance(tags, list) or not (3 <= len(tags) <= 15):
@@ -177,7 +179,7 @@ def validate_script(script, topic, resources, cfg):
         if not number_ok(m.group(0), nums):
             errs.append(f'phone number not in resources.json: "{m.group(0).strip()}"')
 
-    allowed_urls = [r.get("url", "") for r in resources] + [cfg.get("channel", {}).get("siteUrl", "")]
+    allowed_urls = [r.get("url", "") for r in resources]
     for m in URL_RE.finditer(text):
         found = m.group(0).rstrip(".,;:!?)")
         if not _url_ok(found, allowed_urls):
@@ -189,35 +191,58 @@ def validate_script(script, topic, resources, cfg):
         if "988" not in spoken:
             errs.append("mental health topic: the narration must include 988")
 
-    # Light stories with no help resources must keep hotlines, referrals, and
-    # links out of the spoken words. The description still carries the site link.
-    if is_light_topic(topic) and not (topic.get("resources") or []):
+    # Light stories keep crisis talk and hotlines out of the spoken words.
+    # Pure light stories (no resources) also keep links and referrals out.
+    # Light stories with resources may mention only their listed resources,
+    # and they must mention at least one of them in the narration.
+    if is_light_topic(topic):
         spoken_parts = []
         for sc in scenes:
             if isinstance(sc, dict):
                 spoken_parts.append(str(sc.get("narration", "")))
                 spoken_parts.append(str(sc.get("onScreenText", "")))
         spoken = "\n".join(spoken_parts)
-        low = spoken.lower()
-        if PHONE_RE.search(spoken) or URL_RE.search(spoken):
-            errs.append("lighthearted topic: keep phone numbers, hotlines, and links out of the narration")
-        for phrase in policy.LIGHT_STORY_BANNED:
-            if phrase in low:
-                errs.append('lighthearted topic: keep help referrals out of the narration ("%s")"' % phrase)
+        spoken_low = spoken.lower()
+        for phrase in LIGHT_SPOKEN_NEVER:
+            if phrase in spoken_low:
+                errs.append('lighthearted topic: keep crisis words and hotlines out of the narration ("%s")' % phrase)
+        if not (topic.get("resources") or []):
+            if PHONE_RE.search(spoken) or URL_RE.search(spoken):
+                errs.append("lighthearted topic: keep phone numbers, hotlines, and links out of the narration")
+            for phrase in policy.LIGHT_STORY_BANNED:
+                if phrase in spoken_low:
+                    errs.append('lighthearted topic: keep help referrals out of the narration ("%s")' % phrase)
+        else:
+            narration = "\n".join(str(sc.get("narration", "")) for sc in scenes if isinstance(sc, dict))
+            if not any(_mentions_resource(narration, r) for r in resources):
+                errs.append("lighthearted topic with resources: name at least one listed resource in the narration")
 
     return errs
 
 
-def _has_site_link(desc, site):
-    """True when the description holds a full link to the channel website."""
-    return any(_url_ok(m.group(0).rstrip(".,;:!?)"), [site]) for m in URL_RE.finditer(str(desc or "")))
-
-
-def _site_link_error(desc, cfg):
-    site = str(((cfg or {}).get("channel") or {}).get("siteUrl") or "").strip()
-    if site and not _has_site_link(desc, site):
-        return f'description must include the website link: "{site}"'
-    return ""
+def _mentions_resource(text, resource):
+    """True when spoken text names a resource by name, phone, link, or how-to line."""
+    low = str(text or "").lower()
+    if not low or not isinstance(resource, dict):
+        return False
+    words = re.findall(r"[a-z0-9.]+", low)
+    name = str(resource.get("name") or "").strip().lower()
+    url = str(resource.get("url") or "")
+    host = _domain(url)
+    phone = _digits(str(resource.get("phone") or resource.get("text") or ""))
+    if phone and len(phone) >= 3:
+        spoken_digits = _digits(low)
+        if phone in spoken_digits:
+            return True
+    if name and name in low:
+        return True
+    if host and any(w.startswith(host) or host in w for w in words):
+        return True
+    for how in (resource.get("how") or []):
+        h = str(how or "").strip().lower()
+        if h and h in low:
+            return True
+    return False
 
 
 def validate_description(desc, topic, resources, cfg=None):
@@ -228,12 +253,9 @@ def validate_description(desc, topic, resources, cfg=None):
         errs.append("description is too short")
     if DISCLAIMER_TAIL not in desc.lower():
         errs.append(f'description must include the line: "{DISCLAIMER}"')
-    if AI_DISCLOSURE_TAIL not in desc.lower():
-        errs.append('description must include the AI disclosure line: "Narration and visuals were made with AI tools."')
-    err = _site_link_error(desc, cfg)
-    if err:
-        errs.append(err)
     low = desc.lower()
+    if is_light_topic(topic) and "988" in low:
+        errs.append("lighthearted topic: keep 988 and crisis lines out of the description")
     for phrase in BANNED_PHRASES:
         if phrase in low:
             errs.append(f'banned promise phrase found: "{phrase}"')
@@ -245,7 +267,7 @@ def validate_description(desc, topic, resources, cfg=None):
     for m in PHONE_RE.finditer(desc):
         if not number_ok(m.group(0), nums):
             errs.append(f'phone number not in resources.json: "{m.group(0).strip()}"')
-    allowed_urls = [r.get("url", "") for r in resources] + [((cfg or {}).get("channel") or {}).get("siteUrl", "")]
+    allowed_urls = [r.get("url", "") for r in resources]
     for m in URL_RE.finditer(desc):
         found = m.group(0).rstrip(".,;:!?)")
         if not _url_ok(found, allowed_urls):
@@ -267,17 +289,12 @@ SOCIAL_LIMITS = {
     "nextdoor": 2000,
 }
 
-SOCIAL_AI_TAIL = "made with ai tools"
-
-
 def validate_social_posts(posts, topic, resources, cfg=None):
     """Check drafted social media posts. Returns a list of problems (empty means OK)."""
     errs = []
     if not isinstance(posts, dict) or not posts:
         return ["no social posts were drafted"]
     allowed_urls = [r.get("url", "") for r in resources]
-    if cfg is not None:
-        allowed_urls.append(((cfg.get("channel") or {}).get("siteUrl")) or "")
     nums = allowed_numbers(resources)
     topic = topic or {}
     for key, limit in SOCIAL_LIMITS.items():
@@ -288,8 +305,8 @@ def validate_social_posts(posts, topic, resources, cfg=None):
         if len(text) > limit:
             errs.append("%s post is %d characters (max %d)" % (key, len(text), limit))
         low = text.lower()
-        if SOCIAL_AI_TAIL not in low:
-            errs.append('%s post must say "Made with AI tools."' % key)
+        if is_light_topic(topic) and "988" in low:
+            errs.append("%s post must not mention 988 (lighthearted topic)" % key)
         if topic.get("category") == "mind" and "988" not in text:
             errs.append("%s post must mention 988 (mental health topic)" % key)
         for phrase in BANNED_PHRASES:

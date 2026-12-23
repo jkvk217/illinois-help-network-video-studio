@@ -99,6 +99,8 @@ LIGHT_CLOSERS = [
     "That is all for now. Keep an eye out for the small, silly joys around you.",
     "Sometimes the best part of the day is a tiny, happy surprise. See you next time.",
 ]
+# Friendly hand-off line for light stories that carry a local resource.
+LIGHT_HELP_LINE = "Real help, no lecture, no sad music."
 
 
 def _words(text):
@@ -189,7 +191,16 @@ def template_script(cfg, topic, resources):
             narration = _trim_words(narration, max_scene_words)
             add(narration, _short(point, 7), "%s, %s" % (visuals[(i + 1) % len(visuals)], style))
 
-        # 3. Playful close. No help scene, hotline, or forced lesson.
+        # 3. Friendly resource line for light stories that carry a local resource.
+        help_lines = _resource_lines(resources) if resources else []
+        if help_lines:
+            line = " ".join(help_lines + [LIGHT_HELP_LINE])
+            line = _trim_words(line, max_scene_words)
+            if len(_words(line)) < min_scene_words:
+                line += " " + LIGHT_SHORT_FILL
+            add(line, "Real help, no lecture", "%s, %s" % (visuals[-2], style))
+
+        # 4. Playful close. No hotline or forced lesson.
         close_narration = _sentence(LIGHT_CLOSERS[sum(ord(c) for c in title) % len(LIGHT_CLOSERS)])
         add(close_narration, "Just for fun", "%s, %s" % (visuals[-1], style))
         fillers = LIGHT_EXTRA_LINES
@@ -276,7 +287,7 @@ def template_script(cfg, topic, resources):
         t = t.strip().lower()[:30]
         if t and t not in tags:
             tags.append(t)
-    pinned = "%s %s" % (prompts.AI_DISCLOSURE, prompts.DISCLAIMER)
+    pinned = prompts.DISCLAIMER
     return {
         "title": title[:90],
         "description": desc,
@@ -304,25 +315,6 @@ def ensure_category_tag(tags, cfg, topic):
     return out + [tag]
 
 
-def site_url(cfg):
-    return str(((cfg or {}).get("channel") or {}).get("siteUrl") or "").strip().rstrip("/")
-
-
-def ensure_site_link(desc, cfg):
-    """Add the channel website line when the description does not have it yet."""
-    desc = str(desc or "").strip()
-    site = site_url(cfg)
-    if not site:
-        return desc
-    if site.lower() in desc.lower():
-        return desc
-    line = "More help: " + site
-    idx = desc.lower().find(prompts.AI_DISCLOSURE.lower())
-    if idx >= 0:
-        return (desc[:idx].rstrip() + "\n" + line + "\n" + desc[idx:]).strip()
-    return (desc + "\n" + line).strip()
-
-
 def template_description(cfg, topic, resources, title=None):
     """Build the YouTube description from the topic and resources. No AI involved."""
     cfg = cfg or {}
@@ -334,22 +326,19 @@ def template_description(cfg, topic, resources, title=None):
     for r in resources:
         how = "; ".join(r.get("how") or []) or r.get("url", "")
         res_lines.append("- %s: %s. %s" % (r.get("name", ""), how, r.get("url", "")))
-    site = site_url(cfg)
     if validate.is_light_topic(topic):
-        site_line = ("More shorts and local help: " + site + "\n") if site else ""
         help_block = ("Where to get help:\n" + "\n".join(res_lines) + "\n\n") if res_lines else ""
         return (
             "%s\n\n"
             "A lighthearted short from Illinois Help Network. Made to give you a small laugh or a warm moment.\n\n"
-            "%s%s\n%s\n%s"
-        ) % (_sentence(title), help_block, site_line, prompts.AI_DISCLOSURE, prompts.DISCLAIMER)
-    site_line = ("More help: " + site + "\n") if site else ""
+            "%s%s"
+        ) % (_sentence(title), help_block, prompts.DISCLAIMER)
     return (
         "%s\n\n"
         "Small, practical steps for %s from Illinois Help Network. General guidance only. "
         "Share it with someone who could use it.\n\n"
-        "Where to get help:\n%s\n\n%s%s\n%s"
-    ) % (_sentence(title), label.lower(), "\n".join(res_lines), site_line, prompts.AI_DISCLOSURE, prompts.DISCLAIMER)
+        "Where to get help:\n%s\n\n%s"
+    ) % (_sentence(title), label.lower(), "\n".join(res_lines), prompts.DISCLAIMER)
 
 
 def write_description(cfg, script, topic, resources, log=print):
@@ -366,7 +355,6 @@ def write_description(cfg, script, topic, resources, log=print):
             ai_error = str(e)
             break
         desc = str(data.get("description") or "").strip() if isinstance(data, dict) else ""
-        desc = ensure_site_link(desc, cfg)
         errs = validate.validate_description(desc, topic or {}, resources or [], cfg)
         if not errs:
             log("    AI description passed content checks (%s)." % model)
@@ -427,7 +415,6 @@ def write_script(cfg, topic, resources, log=print):
             break
         ai_attempts += 1
         script = normalize_script(data)
-        script["description"] = ensure_site_link(script.get("description"), cfg)
         script["tags"] = ensure_category_tag(script.get("tags"), cfg, topic)
         errs = validate.validate_script(script, topic, resources, cfg)
         if not errs:

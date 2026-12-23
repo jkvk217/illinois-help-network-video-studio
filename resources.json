@@ -1,5 +1,5 @@
 {
-  "updated": "2026-12-21",
+  "updated": "2026-12-23",
   "note": "National US help lines and sites. Each one was checked against its official site on the date in lastChecked. The script writer may only use these resources, and validate.py blocks any phone number or link that is not in this file.",
   "resources": [
     {
@@ -121,18 +121,6 @@
       "note": "Official finder for government benefits you may qualify for.",
       "lastChecked": "2026-12-21",
       "source": "https://www.usa.gov/benefits"
-    },
-    {
-      "id": "site",
-      "name": "Illinois Help Network",
-      "how": ["Visit 217cares.freebuff.site"],
-      "phone": "",
-      "text": "",
-      "url": "https://217cares.freebuff.site",
-      "tags": ["food", "local"],
-      "note": "Food pantry and free meal list for Springfield, Illinois, sorted by what is open now.",
-      "lastChecked": "2026-12-21",
-      "source": "https://217cares.freebuff.site"
     }
   ]
 }

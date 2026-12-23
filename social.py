@@ -38,9 +38,6 @@ PLATFORMS = [
 ]
 PLATFORM_IDS = [p["id"] for p in PLATFORMS]
 
-AI_LINE = "Made with AI tools."
-
-
 def _sentence(text):
     t = str(text or "").strip()
     if not t:
@@ -117,18 +114,17 @@ def _hashtags(topic):
     return "#IllinoisHelpNetwork #help #hope #" + cat
 
 
-def _ai_tail(topic, resources):
-    """Short closing line with the AI disclosure and 988 for mental health topics."""
-    line = AI_LINE
-    if (topic or {}).get("category") == "mind" and "988" not in line:
-        r = _primary_resource(topic, resources)
-        how = ""
-        if r:
-            how = " ".join(str(h).strip() for h in (r.get("how") or []))
-            if "988" not in how:
-                how = ""
-        line = (how or "Call or text 988") + " " + AI_LINE
-    return line
+def _crisis_tail(topic, resources):
+    """'Call or text 988.' for mental health topics; empty for every other topic."""
+    if (topic or {}).get("category") != "mind":
+        return ""
+    r = _primary_resource(topic, resources)
+    how = ""
+    if r:
+        how = " ".join(str(h).strip() for h in (r.get("how") or []))
+        if "988" not in how:
+            how = ""
+    return how or "Call or text 988"
 
 
 def template_posts(cfg, script, topic, resources):
@@ -145,61 +141,63 @@ def template_posts(cfg, script, topic, resources):
     hows = _how_lines(resources)
     hows_text = "\n".join(hows)
     how_short = _how_short(topic, resources)
-    ai_tail = _ai_tail(topic, resources)
+    crisis_tail = _crisis_tail(topic, resources)
     channel = (cfg.get("channel") or {}).get("name") or "Illinois Help Network"
     tags = _hashtags(topic)
-    disclosure = prompts.AI_DISCLOSURE
     disclaimer = prompts.DISCLAIMER
     light = validate.is_light_topic(topic)
     lead = "A lighthearted short from %s. Made to give you a small laugh or a warm moment." % channel if light else (
         "If this helps you or someone you know, share it. Small, practical steps from %s." % channel)
+    help_head = "Need a real hand with that?" if light else "Where to get help:"
+    help_block = (help_head + "\n" + hows_text) if hows_text else ""
+    x_tail = (crisis_tail + " " if crisis_tail else "") + "#IllinoisHelpNetwork"
 
     posts = {}
 
     posts["instagram"] = "\n\n".join(x for x in [
         title, body2,
-        "Where to get help:\n" + hows_text if hows_text else "",
-        disclosure + "\n" + disclaimer,
+        help_block,
+        disclaimer,
         _hashtags(topic) + " #shorts #community",
     ] if x)
 
     posts["facebook"] = "\n\n".join(x for x in [
         title, body3,
         lead,
-        "Where to get help:\n" + hows_text if hows_text else "",
-        disclosure + "\n" + disclaimer,
+        help_block,
+        disclaimer,
         tags,
     ] if x)
 
-    posts["x"] = _fit(title, [how_short, "%s %s" % (AI_LINE, "#IllinoisHelpNetwork")], validate.SOCIAL_LIMITS["x"])
+    posts["x"] = _fit(title, [how_short, x_tail], validate.SOCIAL_LIMITS["x"])
 
     posts["tiktok"] = "\n\n".join(x for x in [
         title, body2, how_short,
         disclaimer,
-        ai_tail + "\n" + tags + " #shorts",
+        (crisis_tail + "\n" if crisis_tail else "") + tags + " #shorts",
     ] if x)
 
     posts["linkedin"] = "\n\n".join(x for x in [
         title, body3,
         ("A lighthearted short from %s. %s" if light else "Practical steps from %s. %s") % (channel, disclaimer),
-        "Where to get help:\n" + hows_text if hows_text else "",
-        disclosure + "\n" + tags,
+        help_block,
+        tags,
     ] if x)
 
-    posts["threads"] = _fit(title, [body1, how_short, "%s %s" % (AI_LINE, "#IllinoisHelpNetwork")],
+    posts["threads"] = _fit(title, [body1, how_short, x_tail],
                             validate.SOCIAL_LIMITS["threads"])
 
-    posts["bluesky"] = _fit(title, [how_short, "%s %s" % (AI_LINE, "#IllinoisHelpNetwork")],
+    posts["bluesky"] = _fit(title, [how_short, x_tail],
                             validate.SOCIAL_LIMITS["bluesky"])
 
-    posts["pinterest"] = _fit(title, [body1, how_short, "%s %s" % (AI_LINE, "#IllinoisHelpNetwork")],
+    posts["pinterest"] = _fit(title, [body1, how_short, x_tail],
                               validate.SOCIAL_LIMITS["pinterest"])
 
     posts["nextdoor"] = "\n\n".join(x for x in [
         title, body2,
         "Know a neighbor who could use this? Share it with them.",
-        "Where to get help:\n" + hows_text if hows_text else "",
-        disclosure + "\n" + disclaimer,
+        help_block,
+        disclaimer,
         tags,
     ] if x)
 

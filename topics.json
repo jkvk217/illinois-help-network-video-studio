@@ -1,5 +1,5 @@
 {
-  "note": "Topic queue for the YouTube Shorts channel. The library follows the channel's content mix: about 60% lighthearted entertainment (categories humor and uplift, tone light, no help resources) and about 40% meaningful help topics (with checked resource ids). One unused topic is used per run. Auto-picks follow a 3 light : 2 meaningful pattern (see content_policy.py). Add new topics on the Ideas tab.",
+  "note": "Topic queue for the YouTube Shorts channel. The library follows the channel's content mix: about 60% lighthearted entertainment (categories humor and uplift, tone light) and about 40% meaningful help topics (with checked resource ids). Light topics can be pure fun or carry 1 or 2 local resources for a funny, friendly hand-off; crisis lines never go on a light topic. One unused topic is used per run. Auto-picks follow a 3 light : 2 meaningful pattern (see content_policy.py). Add new topics on the Ideas tab.",
   "topics": [
     {
       "id": "humor-mystery-missing-sock",
@@ -346,8 +346,7 @@
       ],
       "resources": [
         "211",
-        "findhelp",
-        "site"
+        "findhelp"
       ],
       "createdBy": "template",
       "createdAt": "2026-12-23T00:00:00Z"
@@ -364,8 +363,7 @@
       ],
       "resources": [
         "211",
-        "findhelp",
-        "site"
+        "findhelp"
       ],
       "createdBy": "template",
       "createdAt": "2026-12-23T00:00:00Z"
@@ -382,7 +380,6 @@
       ],
       "resources": [
         "211",
-        "site",
         "findhelp"
       ],
       "createdBy": "template",
@@ -400,11 +397,149 @@
       ],
       "resources": [
         "211",
-        "site",
         "findhelp"
       ],
       "createdBy": "template",
       "createdAt": "2026-12-23T00:00:00Z"
+    },
+    {
+      "id": "humor-couch-cushion-archaeology",
+      "category": "humor",
+      "title": "The Great Couch Cushion Archaeological Dig",
+      "points": [
+        "Unearthing three ancient quarters, a rogue pretzel, and a button from a coat nobody owns.",
+        "Consulting the family dog to see if they recognize any of these recovered artifacts.",
+        "Declaring the excavation a huge success and putting the coins right back down the side."
+      ],
+      "resources": [],
+      "tone": "light",
+      "createdBy": "template",
+      "createdAt": "2026-12-23T22:30:00Z"
+    },
+    {
+      "id": "humor-bill-horror-movie",
+      "category": "humor",
+      "title": "The bill that arrived dressed like a horror movie",
+      "points": [
+        "It arrives in the mailbox with a red stamp and a creepy soundtrack only you can hear.",
+        "You open the envelope slowly, like it might jump out and demand a sequel.",
+        "It is just a normal bill. Rude, dramatic, and somehow still not haunted.",
+        "You laugh at the envelope, pay what you can, and refuse to let paper win."
+      ],
+      "resources": [
+        "211",
+        "benefits"
+      ],
+      "tone": "light",
+      "createdBy": "template",
+      "createdAt": "2026-12-23T22:30:00Z"
+    },
+    {
+      "id": "humor-grocery-receipt-scroll",
+      "category": "humor",
+      "title": "Your grocery receipt has entered its scroll era",
+      "points": [
+        "You buy milk, bread, and one sad lemon, and the register prints a receipt.",
+        "The receipt keeps coming, unfolding past your elbow like an ancient map.",
+        "It lists your snacks, your regrets, and one mystery fee simply called misc.",
+        "You fold it into a paper crown and wear it out of the store like royalty."
+      ],
+      "resources": [
+        "feedingamerica",
+        "211"
+      ],
+      "tone": "light",
+      "createdBy": "template",
+      "createdAt": "2026-12-23T22:30:00Z"
+    },
+    {
+      "id": "humor-landlord-special",
+      "category": "humor",
+      "title": "The landlord special: one coat of paint on everything",
+      "points": [
+        "The kitchen light switch is painted shut, and so is the light switch next to it.",
+        "The window now opens only in spirit. The doorknob has a fresh coat of beige.",
+        "You hang a sign on the wall that says: this wall is 40 percent paint.",
+        "You start a photo album titled Landlord Masterpieces, and it is already full."
+      ],
+      "resources": [
+        "211",
+        "hud"
+      ],
+      "tone": "light",
+      "createdBy": "template",
+      "createdAt": "2026-12-23T22:30:00Z"
+    },
+    {
+      "id": "uplift-community-fridge-joke",
+      "category": "uplift",
+      "title": "The community fridge got a bow and a joke contest",
+      "points": [
+        "Someone ties a bright bow to the community fridge and tapes a blank note to the door.",
+        "By noon the note says: take what you need, leave a joke.",
+        "A neighbor adds apples. A kid adds three knock-knock jokes and a bag of oranges.",
+        "By dinner, the fridge is full, the jokes are terrible, and the block is smiling."
+      ],
+      "resources": [
+        "211",
+        "feedingamerica"
+      ],
+      "tone": "light",
+      "createdBy": "template",
+      "createdAt": "2026-12-23T22:30:00Z"
+    },
+    {
+      "id": "money-collections-letter",
+      "category": "money",
+      "title": "What to do when a bill goes to collections",
+      "points": [
+        "Do not ignore letters or calls about a debt.",
+        "Ask the collector to confirm the debt in writing, and check the amount and company name.",
+        "You can ask for a payment plan or a smaller monthly amount.",
+        "Call 211 or visit findhelp.org to search for local programs near you."
+      ],
+      "resources": [
+        "211",
+        "findhelp",
+        "benefits"
+      ],
+      "createdBy": "template",
+      "createdAt": "2026-12-23T22:30:00Z"
+    },
+    {
+      "id": "housing-roommates-writing",
+      "category": "housing",
+      "title": "Roommates and shared rent: put it in writing",
+      "points": [
+        "Agree on who pays what and when it is due before you move in.",
+        "Write a simple shared list of bills and put it where everyone can see it.",
+        "Keep receipts for the bills you paid in case of a disagreement.",
+        "Call 211 if you need help with rent or a local mediation program."
+      ],
+      "resources": [
+        "211",
+        "findhelp",
+        "hud"
+      ],
+      "createdBy": "template",
+      "createdAt": "2026-12-23T22:30:00Z"
+    },
+    {
+      "id": "community-giving-things",
+      "category": "community",
+      "title": "How to give things you no longer need",
+      "points": [
+        "Wash and fold clothes before you give them.",
+        "Call ahead and ask what items a shelter or pantry accepts.",
+        "Pair socks and check zippers so the donation is ready to use.",
+        "Give at a time they are open so it does not sit outside."
+      ],
+      "resources": [
+        "211",
+        "findhelp"
+      ],
+      "createdBy": "template",
+      "createdAt": "2026-12-23T22:30:00Z"
     }
   ]
 }
